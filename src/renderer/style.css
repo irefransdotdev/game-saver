@@ -22,8 +22,6 @@ button.primary { background: var(--accent); border-color: var(--accent); color: 
 button.primary:hover:not(:disabled) { background: #7cc2ff; }
 button.link { border: 0; background: none; padding: 6px 8px; color: var(--accent); }
 button.link:hover:not(:disabled) { background: var(--raised); }
-button.quiet { background: none; border-color: transparent; color: var(--dim); }
-button.quiet:hover:not(:disabled) { background: var(--raised); color: var(--text); }
 button.wanted { background: #17304a; border-color: #2b557f; color: #a9d6ff; font-weight: 600; }
 button.wanted:hover:not(:disabled) { background: #1e3e60; }
 /* Filled is the main action, outline the secondary one. */
@@ -82,11 +80,14 @@ button:is(.done, .good):disabled { opacity: 1; }
 .facts { display: flex; flex-wrap: wrap; color: var(--dim); font-size: 13px; margin-top: 1px; padding-left: 15px; }
 .facts > * + *::before { content: "·"; margin: 0 7px; }
 .actions { display: flex; gap: 8px; }
-.columns { display: grid; grid-template-columns: 100px 120px 36px; }
+.columns { display: grid; grid-template-columns: 100px 120px; }
 .columns button { padding-inline: 0; }
-.do-restore { grid-column: 1; } .do-backup { grid-column: 2; } .do-view { grid-column: 3; }
+.do-restore { grid-column: 1; } .do-backup { grid-column: 2; }
 /* Icon under the status dot, text under the status text. */
 button.link.locate { padding: 2px 6px; margin: 3px 0 0 -8px; gap: 5px; font-size: 13px; }
+/* A quiet link, as grey as the date above it until pointed at: it is on every row. */
+button.link.view { display: block; padding: 0; margin: 2px 0 0 15px; border-radius: 2px; font-size: 13px; color: var(--dim); text-decoration: underline; text-decoration-color: #98a3b34d; text-underline-offset: 3px; }
+button.link.view:hover { background: none; color: var(--accent); text-decoration-color: currentColor; }
 .locate .icon { width: 12px; height: 12px; stroke-width: 2.4; }
 [data-tip] { position: relative; }
 [data-tip]:is(:hover, :focus-visible)::after { content: attr(data-tip); position: absolute; z-index: 2; left: calc(100% + 8px); top: 50%; translate: 0 -50%; width: 270px; padding: 9px 12px; white-space: normal; text-align: left; font-size: 13px; font-weight: 400; color: var(--text); background: var(--raised); border: 1px solid #3a4656; border-radius: 6px; box-shadow: 0 6px 20px rgb(0 0 0 / .45); pointer-events: none; }
@@ -158,7 +159,7 @@ dialog .actions { justify-content: flex-end; }
   .game { grid-template-columns: 92px minmax(0, 1fr); gap: 8px 12px; }
   .game .art { width: 92px; height: 43px; font-size: 15px; }
   .game .actions { grid-column: 2; }
-  .columns { grid-template-columns: 120px 100px 36px; justify-content: start; }
+  .columns { grid-template-columns: 120px 100px; justify-content: start; }
   .do-backup { grid-column: 1; grid-row: 1; } .do-restore { grid-column: 2; grid-row: 1; }
   [data-tip]:is(:hover, :focus-visible)::after { left: 0; top: auto; bottom: calc(100% + 8px); translate: none; }
   .hero { height: 120px; }
