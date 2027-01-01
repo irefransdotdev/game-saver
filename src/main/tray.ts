@@ -65,6 +65,7 @@ function trayMenu(icon: TrayIcon, text: string, backupText: string, all: ReturnT
       () => state.engine.updateSettings({ autoBackup: !on }).then(() => { updateTray(); send('changed'); }, (e) => notify('Could not change setting', errorMessage(e), 'error')), state.ready),
     item('settings', 'Settings', () => openWindow('settings')),
     { type: 'separator' },
+    { label: `Version ${app.getVersion()}`, enabled: false },
     item('quit', 'Quit Game Saver', () => app.quit()),
   ]);
 }
