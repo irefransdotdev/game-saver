@@ -36,7 +36,7 @@ function render(): void {
   }
 }
 
-// Many changes can arrive at once (Back up all), so refreshes are grouped.
+// Many changes can arrive at once (Backup all games), so refreshes are grouped.
 let pending: number | undefined;
 saver.on('changed', () => { clearTimeout(pending); pending = setTimeout(refresh, 60); });
 saver.on('progress', (p) => { ui.progress = unfinished(p); if (ui.view?.ready) renderStatus(); else if (!startError()) render(); });

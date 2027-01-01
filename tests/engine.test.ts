@@ -252,7 +252,7 @@ test('folder names', () => {
   assert.equal(safeFolderName('CON'), 'Game CON'); assert.equal(safeFolderName('???'), 'Game');
 });
 
-test('progress: scanning reports its steps, and Back up all is one rising bar', async (t) => {
+test('progress: scanning reports its steps, and Backup all games is one rising bar', async (t) => {
   const s = await setup(t);
   const second = await installGame(s.env, 600, 'Second', 'Second');
   const db = DB(['<winDocuments>/Test Game']);

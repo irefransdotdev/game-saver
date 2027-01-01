@@ -16,7 +16,7 @@ export function settingsPage(): Children {
     row(null, 'Backup location', [h('div', { class: 'path' }, s.backupDir), 'You can move your existing backups when you change this.'],
       h('div', { class: 'actions' }, h('button', { 'data-key': 'open-dir', onclick: () => call('openBackupDir') }, 'Open folder'),
         h('button', { 'data-key': 'change-dir', disabled: ui.busy.has('settings'), onclick: changeLocation }, icon('folder'), 'Change location'))),
-    row('auto', 'Back up when a game closes', 'Works while Game Saver is open or in the tray.', check('auto', 'autoBackup')),
+    row('auto', 'Auto backup when a game closes', 'Works while Game Saver is open or in the tray.', check('auto', 'autoBackup')),
     row('login', 'Start with Windows', 'Opens quietly in the tray when you sign in.', check('login', 'startWithWindows')),
     row('keep', 'Backups to keep per game', 'Older ones are removed after a new backup. Pinned, shared and before-restore backups are always kept.',
       h('input', { type: 'number', id: 'keep', 'data-key': 'keep', min: 1, max: 100, value: s.keep, onchange: (e) => update({ keep: inputOf(e).valueAsNumber }) })),

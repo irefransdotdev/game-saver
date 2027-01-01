@@ -32,7 +32,7 @@ export function createEngine(): void {
   });
 }
 
-/** Many changes can arrive at once (Back up all), so they are saved together. */
+/** Many changes can arrive at once (Backup all games), so they are saved together. */
 function rememberView(): void {
   clearTimeout(saveTimer);
   saveTimer = setTimeout(async () => {

@@ -55,7 +55,7 @@ function trayMenu(icon: TrayIcon, text: string, backupText: string): Menu {
     ...(state.ready ? [item('ok', backupText, showWindow)] : []),
     { type: 'separator' },
     item('open', 'Open Game Saver', showWindow),
-    item('save', 'Back up all games now', backupAllFromTray, state.ready && !state.engine.activity),
+    item('save', 'Backup all games', backupAllFromTray, state.ready && !state.engine.activity),
     item('folder', 'Open backups folder', () => openFolder(state.engine.settings.backupDir).catch((e) => notify('Game Saver', errorMessage(e), 'error')), state.ready),
     { type: 'separator' },
     item(on || !state.ready ? 'pause' : 'play', on || !state.ready ? 'Pause auto backup' : 'Resume auto backup',
