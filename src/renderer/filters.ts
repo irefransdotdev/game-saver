@@ -1,4 +1,5 @@
 // The groups of games in the sidebar.
+import { needsBackup } from '../shared/labels.ts';
 import type { GameView } from '../shared/types.ts';
 import type { FilterId } from './state.ts';
 
@@ -8,6 +9,6 @@ export const FILTERS: [id: FilterId, title: string, test: (g: GameView) => boole
   ['installed', 'Installed', (g) => g.installed, 'Installed'],
   ['uninstalled', 'Uninstalled', (g) => !g.installed, 'Uninstalled'],
   ['ok', 'Backed up', (g) => g.status === 'ok', 'Done'],
-  ['needs', 'Needs backup', (g) => g.status === 'never' || g.status === 'changed', 'Needed'],
+  ['needs', 'Needs backup', needsBackup, 'Needed'],
   ['none', 'No saves found', (g) => g.status === 'none', 'Not found'],
 ];

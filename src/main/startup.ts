@@ -19,7 +19,7 @@ export function createEngine(): void {
     sys = { ...system, readSystemEnv: async () => env };
   }
   state.engine = new Engine({ dataDir: app.getPath('userData'), sys });
-  state.engine.on('changed', () => { send('changed'); rememberView(); });
+  state.engine.on('changed', () => { send('changed'); updateTray(); rememberView(); });
   state.engine.on('running', () => { send('changed'); updateTray(); });
   state.engine.on('activity', updateTray);
   state.engine.on('progress', (p) => { state.progress = p; send('progress', p); });
@@ -32,7 +32,7 @@ export function createEngine(): void {
   });
 }
 
-/** Many changes can arrive at once (Back up all games), so they are saved together. */
+/** Many changes can arrive at once (backing up every game), so they are saved together. */
 function rememberView(): void {
   clearTimeout(saveTimer);
   saveTimer = setTimeout(async () => {

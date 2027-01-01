@@ -2,6 +2,7 @@
 import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import fs from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import { snapshotAccounts } from '../steam/accounts.ts';
 import { importShare } from './share.ts';
@@ -86,12 +87,27 @@ export async function listBackedUpGames(backupDir: string): Promise<GameRef[]> {
 
 const fileKey = (f: PortablePath) => `${f.root}/${f.rel}`.toLowerCase();
 
-/** True when sizes and modified times match the snapshot exactly. Registry saves need a real backup to compare. */
+/** True when sizes and modified times match the snapshot exactly. Registry saves are compared by sameRegistry. */
 export function looksUnchanged(files: LocatedSaves['files'], snapshot: Snapshot | undefined): snapshot is Snapshot {
   if (!snapshot || files.length !== snapshot.files.length) return false;
   const old = new Map(snapshot.files.map((f) => [fileKey(f), f]));
   return files.every((f) => { const o = old.get(fileKey(f)); return o !== undefined && o.size === f.size && o.mtimeMs === f.mtimeMs; });
 }
+
+/** What the registry saves contain now, by key. */
+export async function hashRegistry(keys: string[], registry: RegistryAccess): Promise<Map<string, string>> {
+  const dir = await fs.mkdtemp(win.join(os.tmpdir(), 'game-saver-'));
+  try {
+    const hashes = new Map<string, string>();
+    for (const [i, key] of keys.entries()) {
+      const file = win.join(dir, `${i}.reg`);
+      await registry.export(key, file);
+      hashes.set(key.toLowerCase(), await hashFile(file));
+    }
+    return hashes;
+  } finally { await fs.rm(dir, { recursive: true, force: true }).catch(() => {}); }
+}
+export const sameRegistry = (now: Map<string, string>, snapshot: SnapshotData) => now.size === snapshot.registry.length && snapshot.registry.every((r) => now.get(r.key.toLowerCase()) === r.sha256);
 
 const sameContent = (a: SnapshotData, b: SnapshotData) => {
   if (a.files.length !== b.files.length || a.registry.length !== b.registry.length) return false;

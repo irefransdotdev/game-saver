@@ -6,7 +6,7 @@ import { renderStatus } from './components/status-bar.ts';
 import { $, dialog, h } from './dom.ts';
 import { unfinished } from './format.ts';
 import { gamePage } from './pages/game.ts';
-import { listPage } from './pages/list.ts';
+import { listPage, updateRow } from './pages/list.ts';
 import { settingsPage } from './pages/settings.ts';
 import { go, onRender, refresh, saver, startError, toast, ui } from './state.ts';
 import type { Page } from './state.ts';
@@ -36,10 +36,18 @@ function render(): void {
   }
 }
 
-// Many changes can arrive at once (Back up all games), so refreshes are grouped.
+// Many changes can arrive at once (backing up every game), so refreshes are grouped.
 let pending: number | undefined;
 saver.on('changed', () => { clearTimeout(pending); pending = setTimeout(refresh, 60); });
-saver.on('progress', (p) => { ui.progress = unfinished(p); if (ui.view?.ready) renderStatus(); else if (!startError()) render(); });
+let pendingRow: number | undefined;
+saver.on('progress', (p) => {
+  ui.progress = unfinished(p);
+  if (!ui.view?.ready) { if (!startError()) render(); return; }
+  renderStatus();
+  if (p.action === 'scan' || p.appid === undefined || updateRow(p.appid)) return;
+  clearTimeout(pendingRow); // the next game has started
+  pendingRow = setTimeout(render, 60);
+});
 saver.on('update', (u) => {
   if (!ui.view?.ready) return;
   ui.view.update = u;
@@ -47,6 +55,7 @@ saver.on('update', (u) => {
 });
 saver.on('go', (page) => { if (ui.view?.ready && !dialog.open) go(page as Page); else ui.page = page as Page; });
 saver.on('auto-backup', (r) => {
+  if (r.status === 'failed') { ui.progress = null; refresh(); }
   if (r.status === 'created') toast(`${r.name}: saves backed up`);
   if (r.status === 'failed') toast(`${r.name}: ${r.error}`, true);
 });

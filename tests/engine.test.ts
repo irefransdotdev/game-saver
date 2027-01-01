@@ -170,6 +170,7 @@ test('auto backup when the game closes, including saves written late; off switch
   s.running.add(500); await once(s.engine.watcher, 'started'); await put(f, 'ignored'); s.running.clear(); await once(s.engine.watcher, 'exited');
   await new Promise<void>((r2) => { setTimeout(r2, 150); });
   assert.equal(fired, false);
+  assert.equal(s.state().status, 'changed'); // still shown as needing a backup
 });
 
 test('added folders: found, persisted, broad and overlapping ones refused', async (t) => {
@@ -200,12 +201,26 @@ test('registry saves round-trip through the real registry, foreign keys refused'
   const [snap] = await s.snaps();
   await s.engine.restore(500, snap.id);
   assert.match(reg('query', key), /level 9/);
+  assert.equal(s.state().status, 'ok');
   const file = path.join(snap.dir, 'registry', '0.reg');
   const evil = Buffer.from((await fs.readFile(file, 'utf16le')) + '\r\n[HKEY_CURRENT_USER\\Software\\Elsewhere]\r\n"a"="b"\r\n', 'utf16le');
   await fs.writeFile(file, evil);
   const json = path.join(snap.dir, 'snapshot.json'); const d = JSON.parse(await fs.readFile(json, 'utf8'));
   d.registry[0].sha256 = (await import('node:crypto')).createHash('sha256').update(evil).digest('hex'); await fs.writeFile(json, JSON.stringify(d));
   await assert.rejects(s.engine.restore(500, snap.id), /damaged/);
+});
+
+test('registry saves: a changed value under the same key needs a backup', async (t) => {
+  const key = `HKEY_CURRENT_USER\\Software\\GameSaverTestChanged${process.pid}`;
+  const reg = (...a: string[]) => execFileSync('reg.exe', a, { stdio: 'pipe' }).toString();
+  reg('add', key, '/v', 'Progress', '/d', 'level 1', '/f');
+  t.after(() => { try { reg('delete', key, '/f'); } catch { /* already gone */ } });
+  const s = await setup(t, { files: [], reg: [key.replaceAll('\\', '/')], registry: realRegistry });
+  await s.engine.init();
+  assert.equal((await s.engine.backupAll()).created, 1); assert.equal(s.state().status, 'ok');
+  reg('add', key, '/v', 'Progress', '/d', 'level 2', '/f');
+  await s.engine.scan(); assert.equal(s.state().status, 'changed');
+  assert.equal((await s.engine.backupAll()).created, 1); assert.equal(s.state().status, 'ok');
 });
 
 test('change location: moves and checks everything, merges, keeps unrelated files, is repeatable', async (t) => {
@@ -252,7 +267,7 @@ test('folder names', () => {
   assert.equal(safeFolderName('CON'), 'Game CON'); assert.equal(safeFolderName('???'), 'Game');
 });
 
-test('progress: scanning reports its steps, and Back up all games is one rising bar', async (t) => {
+test('progress: scanning reports its steps, and backing up every game is one rising bar', async (t) => {
   const s = await setup(t);
   const second = await installGame(s.env, 600, 'Second', 'Second');
   const db = DB(['<winDocuments>/Test Game']);
@@ -270,4 +285,11 @@ test('progress: scanning reports its steps, and Back up all games is one rising 
   assert.deepEqual(done, [...done].sort((a, b) => a - b)); // never jumps back
   assert.ok(seen.every((p) => p.total === 2));
   assert.equal(done.at(-1), 2);
+
+  // Only the game that changed is backed up, even when the last scan did not know about the change.
+  await put(path.join(s.saves, '0.sav'), 'played again');
+  seen.length = 0;
+  const r = await s.engine.backupAll();
+  assert.equal(r.created, 1); assert.equal(r.unchanged, 1);
+  assert.ok(seen.every((p) => p.total === 1));
 });

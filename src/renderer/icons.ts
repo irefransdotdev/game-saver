@@ -21,5 +21,6 @@ export const ICONS = {
   open: 'M4 4h16v16H4zM4 9h16',
   pause: 'M8 5v14M16 5v14',
   play: 'M7 4.5l12 7.5l-12 7.5z',
+  working: 'M12 3a9 9 0 1 0 9 9',
   quit: 'M12 3v9M7 6.2a8 8 0 1 0 10 0',
 };

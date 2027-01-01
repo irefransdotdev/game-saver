@@ -3,7 +3,7 @@ import { EventEmitter } from 'node:events';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { filesOfAccount, listAccounts, mentionsAccount, snapshotAccounts } from '../steam/accounts.ts';
-import { copyBackups, createSnapshot, getSnapshot, importSnapshot, listBackedUpGames, listSnapshots, looksUnchanged, measureBackups, setPinned, writeJson } from './backup.ts';
+import { copyBackups, createSnapshot, getSnapshot, hashRegistry, importSnapshot, listBackedUpGames, listSnapshots, looksUnchanged, measureBackups, sameRegistry, setPinned, writeJson } from './backup.ts';
 import { isInside, isTooBroad, locateSaves, saveLocationChecker } from './locate.ts';
 import { planRestore, restoreSnapshot } from './restore.ts';
 import { exportShare } from './share.ts';
@@ -17,6 +17,7 @@ import type { ManifestOptions } from '../data/manifest.ts';
 import type { SettleOptions } from './watcher.ts';
 import type { Account, Action, AutoBackupResult, BackupAccounts, BackupAllResult, BackupResult, CopyProgress, Drive, Env, Game, GameRef, GameStatus, LibraryView, LocatedSaves, LocationPlan, LocationResult, Manifest, Move, OnProgress, Progress, Reason, RestorePreview, ScanStep, Settings, Snapshot, Stored, SystemAccess } from '../../shared/types.ts';
 import { errorCode, errorMessage } from '../../shared/errors.ts';
+import { needsBackup } from '../../shared/labels.ts';
 
 const win = path.win32;
 export const DEFAULTS: Settings = { backupDir: 'E:\\GameSaves', keep: 10, autoBackup: true, startWithWindows: false, customFolders: {} };
@@ -167,13 +168,16 @@ export class Engine extends EventEmitter<EngineEvents> {
     try { snaps = await listSnapshots(this.settings.backupDir, game); } catch { /* drive missing */ }
     const has = located.files.some((f) => f.size > 0) || located.registry.length > 0;
     // Any snapshot counts: after restoring an older one, the saves match that one and not the newest.
-    const matches = (s: Snapshot) => looksUnchanged(located.files, s) && located.registry.length === s.registry.length;
+    let alike = snaps.filter((s) => looksUnchanged(located.files, s) && located.registry.length === s.registry.length);
+    if (alike.length && located.registry.length) {
+      try { const now = await hashRegistry(located.registry, this.sys.registry); alike = alike.filter((s) => sameRegistry(now, s)); } catch { alike = []; } // not sure it is safe, so offer a backup
+    }
     return {
       game,
       files: located.files.length, registry: located.registry.length,
       bytes: located.files.reduce((n, f) => n + f.size, 0),
       folders: located.folders,
-      status: !has ? 'none' : snaps.some(matches) ? 'ok' : snaps.some((s) => s.reason !== 'imported') ? 'changed' : 'never',
+      status: !has ? 'none' : alike.length ? 'ok' : snaps.some((s) => s.reason !== 'imported') ? 'changed' : 'never',
       steamCloud: Boolean(this.appinfo.get(game.appid)?.ufs?.quota),
       backups: snaps.map((s) => ({ id: s.id, createdAt: s.createdAt, reason: s.reason, pinned: s.pinned, bytes: s.totalBytes, files: s.files.length + s.registry.length, originalCreatedAt: s.originalCreatedAt })),
     };
@@ -188,6 +192,13 @@ export class Engine extends EventEmitter<EngineEvents> {
   async #update(game: Game): Promise<void> {
     this.games.set(game.appid, await this.#inspect(game));
     this.emit('changed');
+  }
+
+  #refresh(): Promise<void> {
+    return this.#locked(async () => {
+      for (const { game } of [...this.games.values()]) this.games.set(game.appid, await this.#inspect(game));
+      this.emit('changed');
+    });
   }
 
   isRunning(game: Game): boolean { return [game.appid, ...game.aliases].some((id) => this.watcher.running.has(id)); }
@@ -235,9 +246,13 @@ export class Engine extends EventEmitter<EngineEvents> {
     });
   }
 
+  /** Backs up the games that need it. Saves are looked at again first, as they may have changed since the last scan. */
   async backupAll(): Promise<BackupAllResult> {
+    await this.#refresh();
     const totals: BackupAllResult = { created: 0, unchanged: 0, empty: 0, failed: [] };
-    const todo = [...this.games.values()].filter((s) => s.status !== 'none').map((s) => s.game);
+    const states = [...this.games.values()];
+    const todo = states.filter(needsBackup).map((s) => s.game);
+    totals.unchanged = states.filter((s) => s.status === 'ok').length;
     const count = todo.length;
     for (const [index, game] of todo.entries()) {
       this.emit('progress', { action: 'backup', appid: game.appid, name: game.name, index, count, done: index, total: count });
@@ -248,14 +263,20 @@ export class Engine extends EventEmitter<EngineEvents> {
     return totals;
   }
 
+  /** Shows whether playing changed the saves, without backing them up. */
+  async #recheck(game: Game): Promise<void> {
+    await waitUntilSettled(() => this.#locate(game), this.settle);
+    await this.#locked(async () => { if (this.games.has(game.appid)) await this.#update(game); });
+  }
+
   async #onExit(id: number): Promise<void> {
-    if (!this.settings.autoBackup) return;
     let game = [...this.games.values()].map((s) => s.game).find((g) => g.appid === id || g.aliases.includes(id));
     if (!game) { // installed since the last scan
       await this.scan().catch(() => {});
       game = this.games.get(id)?.game;
     }
     if (!game) return;
+    if (!this.settings.autoBackup) { await this.#recheck(game).catch(() => {}); return; }
     try { this.emit('auto-backup', { name: game.name, ...(await this.backup(game.appid, 'auto')) }); }
     catch (e) { this.emit('auto-backup', { name: game.name, status: 'failed', error: errorMessage(e) }); }
   }

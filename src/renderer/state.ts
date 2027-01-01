@@ -19,8 +19,10 @@ export interface Ui {
   busy: Map<string, string>;
   progress: Progress | null;
   cacheBytes?: number;
+  /** When games were last seen to get a new backup, by app ID, for the short "Done". */
+  finished: Map<number, number>;
 }
-export const ui: Ui = { view: null, page: location.hash === '#settings' ? 'settings' : 'all', appid: null, query: '', busy: new Map(), progress: null };
+export const ui: Ui = { view: null, page: location.hash === '#settings' ? 'settings' : 'all', appid: null, query: '', busy: new Map(), progress: null, finished: new Map() };
 
 /** The list being shown. Only for code that runs once there is one. */
 export function current(): ReadyView {
@@ -49,9 +51,27 @@ export async function run(key: string, label: string, fn: () => Promise<unknown>
   finally { ui.busy.delete(key); ui.progress = null; await refresh(); }
 }
 
+const SHOW_DONE = 1600;
+/** Milliseconds since this game's backup finished, or null once that is old news. */
+export function finishedAgo(appid: number): number | null {
+  const ms = Date.now() - (ui.finished.get(appid) ?? 0);
+  return ms < SHOW_DONE ? ms : null;
+}
+function noteFinished(before: Ui['view'], after: ReadyView | StartingView): void {
+  if (!before?.ready || before.refreshing || !after.ready) return;
+  const newest = (v: ReadyView) => new Map(v.games.map((g) => [g.appid, g.backups.find((b) => b.reason === 'manual' || b.reason === 'auto')?.id]));
+  const old = newest(before);
+  const done = [...newest(after)].filter(([appid, id]) => id !== undefined && old.has(appid) && old.get(appid) !== id && after.games.some((g) => g.appid === appid && g.status === 'ok'));
+  if (!done.length) return;
+  for (const [appid] of done) ui.finished.set(appid, Date.now());
+  setTimeout(() => { if (ui.page !== 'settings') render(); }, SHOW_DONE + 20);
+}
+
 export async function refresh(): Promise<void> {
   try {
-    ui.view = await saver.call('view');
+    const view = await saver.call('view');
+    noteFinished(ui.view, view);
+    ui.view = view;
     if (!ui.view.ready || ui.view.refreshing) ui.progress = unfinished(ui.view.progress);
   } catch (e) { toast(errorMessage(e), true); }
   render();

@@ -39,5 +39,12 @@ export function icon(name: IconName): SVGSVGElement {
   svg.append(path);
   return svg;
 }
+/** The page is redrawn while things run, so an animation picks up where the old element was. */
+export function startedAgo<T extends HTMLElement | SVGElement>(el: T, ms: number): T { el.style.animationDelay = `-${Math.round(ms)}ms`; return el; }
+export function spinner(): SVGSVGElement {
+  const svg = startedAgo(icon('working'), Date.now() % 900); // one turn takes 900 ms in style.css
+  svg.classList.add('spin');
+  return svg;
+}
 export const field = (label: string, control: HTMLElement) => h('div', {}, h('label', { for: control.id }, label), control);
 export const options = (list: [value: string | number, label: string][], chosen: string | number) => list.map(([value, label]) => h('option', { value, selected: String(value) === String(chosen) }, label));

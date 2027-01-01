@@ -2,6 +2,7 @@
 import { app, Menu, Tray } from 'electron';
 import type { MenuItemConstructorOptions } from 'electron';
 import { errorMessage } from '../shared/errors.ts';
+import { backupAllLabel } from '../shared/labels.ts';
 import { openFolder } from './folders.ts';
 import { resource } from './paths.ts';
 import { state } from './state.ts';
@@ -47,7 +48,7 @@ function lastBackup(): string {
   return best ? `Last backup: ${best.name}, ${menuDate.format(best.at)}` : 'No backups yet';
 }
 
-function trayMenu(icon: TrayIcon, text: string, backupText: string): Menu {
+function trayMenu(icon: TrayIcon, text: string, backupText: string, all: ReturnType<typeof backupAllLabel>): Menu {
   const on = state.ready && state.engine.settings.autoBackup;
   const item = (picture: string, label: string, click: () => void, enabled = true): MenuItemConstructorOptions => ({ label: label.replaceAll('&', '&&'), icon: resource(`menu/${picture}.png`), click, enabled });
   const update = state.updates.state;
@@ -57,7 +58,7 @@ function trayMenu(icon: TrayIcon, text: string, backupText: string): Menu {
     { type: 'separator' },
     item('open', 'Open Game Saver', showWindow),
     ...(update.status === 'available' ? [item('import', `Update to ${update.version}`, () => { state.updates.install().catch((e) => notify('Game Saver', errorMessage(e), 'error')); })] : []),
-    item('save', 'Back up all games', backupAllFromTray, state.ready && !state.engine.activity),
+    item('save', all.text, backupAllFromTray, state.ready && !state.engine.activity && all.count > 0),
     item('folder', 'Open backups folder', () => openFolder(state.engine.settings.backupDir).catch((e) => notify('Game Saver', errorMessage(e), 'error')), state.ready),
     { type: 'separator' },
     item(on || !state.ready ? 'pause' : 'play', on || !state.ready ? 'Pause auto backup' : 'Resume auto backup',
@@ -72,12 +73,13 @@ export function updateTray(): void {
   if (!tray) return;
   const [icon, text] = trayStatus();
   const backupText = lastBackup();
-  const shown = `${icon}|${text}|${state.ready}|${backupText}|${state.updates.state.status}|${state.updates.state.version}`;
+  const all = state.ready ? backupAllLabel([...state.engine.games.values()]) : { count: 0, text: 'Back up games' };
+  const shown = `${icon}|${text}|${state.ready}|${backupText}|${all.text}|${state.updates.state.status}|${state.updates.state.version}`;
   if (shown === trayState) return; // avoid needless work and flicker
   trayState = shown;
   tray.setImage(resource(`tray-${icon}.ico`));
   tray.setToolTip(`Game Saver: ${text}`.slice(0, 127)); // Windows' limit
-  tray.setContextMenu(trayMenu(icon, text, backupText));
+  tray.setContextMenu(trayMenu(icon, text, backupText, all));
 }
 
 async function backupAllFromTray(): Promise<void> {

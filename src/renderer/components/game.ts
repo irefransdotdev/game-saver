@@ -1,11 +1,12 @@
 // The parts of a game shown in the list and on its own page.
+import { needsBackup } from '../../shared/labels.ts';
 import type { GameView } from '../../shared/types.ts';
 import { addFolder, backup, viewLocation } from '../actions.ts';
 import { openRestore } from '../dialogs/restore.ts';
-import { h, icon } from '../dom.ts';
+import { h, icon, spinner, startedAgo } from '../dom.ts';
 import type { Child } from '../dom.ts';
 import { ago, date, hasSaves, plural, size, unfinished } from '../format.ts';
-import { ui } from '../state.ts';
+import { finishedAgo, ui } from '../state.ts';
 
 /** Two steady lines: what state the saves are in, then the facts. */
 export function summary(g: GameView, detail = false): Child[] {
@@ -43,15 +44,20 @@ export const locateLink = (g: GameView) => !hasSaves(g) && !g.backups.length && 
   disabled: ui.busy.has(`game-${g.appid}`), onclick: () => addFolder(g),
 }, icon('addFolder'), 'Locate game save');
 
+/** How far the backup or restore of this game is, from 0 to 1. null when there is none. */
+export function working(appid: number): number | null {
+  const p = unfinished(ui.progress);
+  if (!p || p.action === 'scan' || p.action === 'move' || p.appid !== appid) return null;
+  return p.total ? Math.min(1, p.count ? p.done - (p.index ?? 0) : p.done / p.total) : 0;
+}
+
 /** In the list every button has its own column, so nothing moves from row to row. */
 export function buttons(g: GameView, inPage = false): HTMLElement {
-  const p = unfinished(ui.progress);
-  const inBatch = ui.busy.has('all') && p !== null && p.action !== 'scan' && p.appid === g.appid;
-  const busy = ui.busy.get(`game-${g.appid}`) ?? (inBatch ? 'Backing up' : null);
+  const busy = ui.busy.get(`game-${g.appid}`) ?? (working(g.appid) === null ? null : ui.progress?.action === 'restore' ? 'Restoring' : 'Backing up');
   const locked = busy !== null;
-  const needsBackup = ['never', 'changed'].includes(g.status);
+  const done = locked ? null : finishedAgo(g.appid);
   const restore = g.backups.length > 0 && h('button', { class: 'do-restore outline', 'data-key': `restore-${g.appid}`, 'aria-label': `Restore ${g.name}`, disabled: locked || g.running, title: g.running && 'Close the game first', onclick: () => openRestore(g) }, icon('restore'), 'Restore');
-  const save = hasSaves(g) && h('button', { class: `do-backup ${inPage ? 'primary' : needsBackup ? 'wanted' : ''}`, 'data-key': `backup-${g.appid}`, 'aria-label': `Back up ${g.name}`, disabled: locked, onclick: () => backup(g) }, icon('save'), busy || 'Back up');
+  const save = hasSaves(g) && h('button', { class: `do-backup ${inPage ? 'primary' : needsBackup(g) ? 'wanted' : ''} ${locked ? 'working' : done !== null ? 'done' : ''}`, 'data-key': `backup-${g.appid}`, 'aria-label': `Back up ${g.name}`, disabled: locked || done !== null, onclick: () => backup(g) }, locked ? spinner() : done !== null ? startedAgo(icon('ok'), done) : icon('save'), busy ?? (done !== null ? 'Done' : 'Back up'));
   const view = !inPage && g.folders.length > 0 && h('button', { class: 'do-view quiet', 'data-key': `view-${g.appid}`, 'aria-label': `View save location of ${g.name}`, title: ['View location', ...g.folders.map((f) => f.path)].join('\n'), onclick: () => viewLocation(g) }, icon('folder'));
   return h('div', { class: inPage ? 'actions' : 'actions columns' }, restore, save, view);
 }
