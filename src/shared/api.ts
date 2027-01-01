@@ -39,8 +39,9 @@ export interface Api {
   checkForUpdates(): void;
   /** Downloads the newer version, then restarts into it. */
   installUpdate(): void;
-  /** Shows what is new, in the browser. */
+  /** Shows what is new in the newest version known, in the browser. */
   openRelease(): void;
+  openProject(): void;
 }
 
 /** Messages from the app to the window. */

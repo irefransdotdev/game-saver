@@ -3,10 +3,11 @@ import { app, Menu, Tray } from 'electron';
 import type { MenuItemConstructorOptions } from 'electron';
 import { errorMessage } from '../shared/errors.ts';
 import { backupAllLabel } from '../shared/labels.ts';
+import type { UpdateState } from '../shared/types.ts';
 import { openFolder } from './folders.ts';
 import { resource } from './paths.ts';
 import { state } from './state.ts';
-import { openWindow, send, showWindow, windowEvents } from './window.ts';
+import { hasWindow, openWindow, send, showWindow, windowEvents } from './window.ts';
 
 let tray: Tray | undefined, trayState = '';
 
@@ -48,6 +49,9 @@ function lastBackup(): string {
   return best ? `Last backup: ${best.name}, ${menuDate.format(best.at)}` : 'No backups yet';
 }
 
+/** While an update is being handled, the menu says so instead of offering to check. */
+const CHECK_LABELS: Partial<Record<UpdateState['status'], string>> = { checking: 'Checking for updates', downloading: 'Downloading update', installing: 'Installing update' };
+
 function trayMenu(icon: TrayIcon, text: string, backupText: string, all: ReturnType<typeof backupAllLabel>): Menu {
   const on = state.ready && state.engine.settings.autoBackup;
   const item = (picture: string, label: string, click: () => void, enabled = true): MenuItemConstructorOptions => ({ label: label.replaceAll('&', '&&'), icon: resource(`menu/${picture}.png`), click, enabled });
@@ -64,8 +68,8 @@ function trayMenu(icon: TrayIcon, text: string, backupText: string, all: ReturnT
     item(on || !state.ready ? 'pause' : 'play', on || !state.ready ? 'Pause auto backup' : 'Resume auto backup',
       () => state.engine.updateSettings({ autoBackup: !on }).then(() => { updateTray(); send('changed'); }, (e) => notify('Could not change setting', errorMessage(e), 'error')), state.ready),
     item('settings', 'Settings', () => openWindow('settings')),
+    ...(update.status === 'available' ? [] : [item('rescan', CHECK_LABELS[update.status] ?? 'Check for updates', checkFromTray, ['idle', 'latest'].includes(update.status))]),
     { type: 'separator' },
-    { label: `Version ${app.getVersion()}`, enabled: false },
     item('quit', 'Quit Game Saver', () => app.quit()),
   ]);
 }
@@ -88,6 +92,16 @@ async function backupAllFromTray(): Promise<void> {
   if (r.failed.length) notify('Some backups failed', r.failed.map((f) => f.name).join(', '), 'error');
   else notify('Backup finished', `${r.created} backed up, ${r.unchanged} already up to date`);
 }
+
+/** Always answers, since there may be no window to show the result in. */
+async function checkFromTray(): Promise<void> {
+  try { await state.updates.check(); } catch (e) { notify('Game Saver', errorMessage(e), 'error'); return; }
+  const { status, version } = state.updates.state;
+  if (status === 'latest') notify('Game Saver is up to date', `You have the newest version, ${app.getVersion()}.`);
+  if (status === 'available' && hasWindow()) notifyUpdate(version); // without a window, finding it has already been announced
+}
+
+export const notifyUpdate = (version: string | null) => notify(`Game Saver ${version} is available`, 'Click to open Game Saver, then choose Update.');
 
 export function notify(title: string, content: string, iconType: 'info' | 'error' = 'info'): void {
   tray?.displayBalloon({ title, content: content.slice(0, 250), iconType });

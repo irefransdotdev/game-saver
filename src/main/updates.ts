@@ -4,10 +4,10 @@ import electronUpdater from 'electron-updater';
 import { state } from './state.ts';
 import { Updates } from './system/updates.ts';
 import type { UpdateSource } from './system/updates.ts';
-import { notify, updateTray } from './tray.ts';
+import { notifyUpdate, updateTray } from './tray.ts';
 import { hasWindow, send } from './window.ts';
 
-const RELEASES = 'https://github.com/irefransdotdev/game-saver/releases';
+const PROJECT = 'https://github.com/irefransdotdev/game-saver';
 const EVERY = 6 * 60 * 60 * 1000;
 
 function source(): UpdateSource | null {
@@ -31,7 +31,7 @@ export function createUpdates(): void {
       updateTray();
       if (now.status !== 'available' || now.version === announced) return;
       announced = now.version;
-      if (!hasWindow()) notify(`Game Saver ${now.version} is available`, 'Click to open Game Saver, then choose Update.');
+      if (!hasWindow()) notifyUpdate(now.version);
     },
   });
 }
@@ -43,4 +43,5 @@ export function watchForUpdates(): void {
   setInterval(check, EVERY);
 }
 
-export const openRelease = () => shell.openExternal(state.updates.state.version ? `${RELEASES}/tag/v${encodeURIComponent(state.updates.state.version)}` : RELEASES);
+export const openRelease = () => shell.openExternal(`${PROJECT}/releases/tag/v${encodeURIComponent(state.updates.state.version ?? app.getVersion())}`);
+export const openProject = () => shell.openExternal(PROJECT);

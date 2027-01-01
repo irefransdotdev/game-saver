@@ -10,7 +10,7 @@ import { forgetPictures } from './pictures.ts';
 import { applyLoginItem, restart } from './startup.ts';
 import { state } from './state.ts';
 import { notify, updateTray } from './tray.ts';
-import { openRelease } from './updates.ts';
+import { openProject, openRelease } from './updates.ts';
 import { hasWindow, isOurs, openedWindow } from './window.ts';
 
 const SHARED = [{ name: 'Shared game save', extensions: ['gamesave'] }];
@@ -68,6 +68,7 @@ const handlers: Handlers = {
   checkForUpdates: () => state.updates.check(),
   installUpdate: () => state.updates.install(),
   openRelease: () => openRelease(),
+  openProject: () => openProject(),
 };
 
 export function answerWindow(): void {

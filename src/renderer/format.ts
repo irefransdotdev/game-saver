@@ -31,12 +31,12 @@ export const SCAN_STEPS: Record<ScanStep, string> = {
   prepare: 'Preparing the save list', games: 'Looking for your saves', end: '',
 };
 
-export function updateText(u: UpdateState, version: string): string {
-  if (u.status === 'available') return `Version ${u.version} is available. You have ${version}. Game Saver restarts to finish updating.`;
+export function updateText(u: UpdateState): string {
+  if (u.status === 'available') return `Version ${u.version} is available. Game Saver restarts to finish updating.`;
   if (u.status === 'downloading') return `Downloading version ${u.version}, ${u.percent}%`;
   if (u.status === 'installing') return `Installing version ${u.version}. Game Saver will restart.`;
-  if (u.status === 'off') return `You have version ${version}. Updates work in the installed app only.`;
-  return `You have version ${version}. ${u.checkedAt ? `Last checked ${ago(u.checkedAt)}.` : 'Not checked yet.'}`;
+  if (u.status === 'off') return 'Updates work in the installed app only.';
+  return u.checkedAt ? `${u.status === 'latest' ? 'You have the newest version. ' : ''}Last checked ${ago(u.checkedAt)}.` : 'Not checked for updates yet.';
 }
 
 export function progressText(p: Progress): string {
