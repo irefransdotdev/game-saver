@@ -45,7 +45,7 @@ export function listPage(): Children {
     h('div', { class: 'bar' },
       h('input', { type: 'search', placeholder: 'Search games', 'aria-label': `Search ${title}`, 'data-key': 'search', value: ui.query, oninput: (e) => { ui.query = inputOf(e).value; render(); } }),
       h('button', { class: 'push', 'data-key': 'import', disabled: ui.busy.has('import'), onclick: importSave }, icon('import'), ui.busy.get('import') ?? 'Import save'),
-      h('button', { 'data-key': 'rescan', disabled: ui.busy.has('scan'), onclick: () => run('scan', 'Scanning', () => saver.call('rescan')) }, icon('rescan'), ui.busy.get('scan') ?? 'Rescan'),
+      h('button', { class: 'scan', 'data-key': 'rescan', disabled: ui.busy.has('scan'), onclick: () => run('scan', 'Scanning', () => saver.call('rescan')) }, ui.busy.has('scan') ? spinner('rescan') : icon('rescan'), ui.busy.get('scan') ?? 'Rescan'),
       h('button', { class: `primary ${ui.busy.has('all') ? 'working' : ''}`, 'data-key': 'all', disabled: ui.busy.has('all') || !all.count, onclick: backupAll }, ui.busy.has('all') ? spinner() : icon(all.count ? 'save' : 'ok'), ui.busy.get('all') ?? all.text)),
     current().warnings.map((w) => h('p', { class: 'warning' }, w)),
     shown.length ? h('ul', { class: 'games', 'aria-label': title }, shown.map(gameRow)) : h('div', { class: 'empty' }, h('h2', {}, empty[0]), h('p', {}, empty[1])),

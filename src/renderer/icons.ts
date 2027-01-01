@@ -11,7 +11,7 @@ export const ICONS = {
   settings: 'M3 7h9M18 7h3M3 17h3M12 17h9M15 4a3 3 0 1 0 0 6a3 3 0 0 0 0-6zM9 14a3 3 0 1 0 0 6a3 3 0 0 0 0-6z',
   import: 'M12 3v12M7 10l5 5l5-5M4 20h16',
   share: 'M12 15V3M7 8l5-5l5 5M4 20h16',
-  rescan: 'M20 11A8 8 0 0 0 6 6.3L4 8.5M4 4v4.5h4.5M4 13a8 8 0 0 0 14 4.7l2-2.2M20 20v-4.5h-4.5',
+  rescan: 'M4 11A8 8 0 0 1 18 6.3L20 8.5M20 4v4.5h-4.5M20 13a8 8 0 0 1-14 4.7l-2-2.2M4 20v-4.5h4.5',
   save: 'M4 4h12l4 4v12H4zM8 4v5h7V4M8 20v-6h8v6',
   restore: 'M4 5v5h5M4.6 10A8 8 0 1 1 4 13.5M12 8v4.5l3 2',
   folder: 'M3 5h6l2 3h10v11H3z',

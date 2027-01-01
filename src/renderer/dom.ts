@@ -41,8 +41,8 @@ export function icon(name: IconName): SVGSVGElement {
 }
 /** The page is redrawn while things run, so an animation picks up where the old element was. */
 export function startedAgo<T extends HTMLElement | SVGElement>(el: T, ms: number): T { el.style.animationDelay = `-${Math.round(ms)}ms`; return el; }
-export function spinner(): SVGSVGElement {
-  const svg = startedAgo(icon('working'), Date.now() % 900); // one turn takes 900 ms in style.css
+export function spinner(name: 'working' | 'rescan' = 'working'): SVGSVGElement {
+  const svg = startedAgo(icon(name), Date.now() % 900); // one turn takes 900 ms in style.css
   svg.classList.add('spin');
   return svg;
 }

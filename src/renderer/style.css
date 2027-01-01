@@ -51,6 +51,8 @@ main:focus { outline: none; }
 .bar { display: flex; gap: 12px; align-items: center; margin-bottom: 16px; }
 .bar input { flex: 1; min-width: 0; max-width: 360px; }
 .bar .push { margin-left: auto; }
+/* The same width for every text, so the row stays still. */
+.bar .scan { min-width: 112px; }
 input[type=search], input[type=number] { background: var(--side); border: 1px solid var(--line); border-radius: 6px; padding: 7px 10px; }
 input::placeholder { color: var(--dim); opacity: 1; }
 
