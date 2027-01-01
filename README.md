@@ -68,3 +68,7 @@ To release a new version, change `version` in `package.json`, run `npm run build
 - `Game-Saver-Setup-<version>.exe`
 - `Game-Saver-Setup-<version>.exe.blockmap`, which lets the app download only what changed
 - `latest.yml`, which tells installed copies about the new version. Without it they cannot update
+
+## License
+
+[MIT](LICENSE). Free to use, change and share.
