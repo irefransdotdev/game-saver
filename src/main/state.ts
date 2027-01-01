@@ -2,10 +2,13 @@
 import type { Progress } from '../shared/types.ts';
 import type { loadLastView } from './data/cache.ts';
 import type { Engine } from './engine/engine.ts';
+import type { Updates } from './system/updates.ts';
 
 interface State {
   /** Created first thing at startup, before anything uses it. */
   engine: Engine;
+  /** Created right after the engine. */
+  updates: Updates;
   /** True once the first check of the library is done. */
   ready: boolean;
   quitting: boolean;

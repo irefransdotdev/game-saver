@@ -25,6 +25,13 @@ export const importSave = () => run('import', 'Importing', async () => {
   go('game', r.appid);
   toast(`${r.name}: shared save added. Choose Restore to use it.`);
 });
+export const checkForUpdates = () => run('update', 'Checking', async () => {
+  await saver.call('checkForUpdates');
+  await refresh();
+  if (current().update.status === 'latest') toast('You have the newest version');
+});
+/** The app closes and opens again when this is done. */
+export const installUpdate = () => run('update', 'Updating', () => saver.call('installUpdate'));
 export const clearCache = () => run('cache', 'Clearing', async () => {
   await saver.call('clearCache');
   await refresh();

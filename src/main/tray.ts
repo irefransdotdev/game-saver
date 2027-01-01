@@ -50,12 +50,14 @@ function lastBackup(): string {
 function trayMenu(icon: TrayIcon, text: string, backupText: string): Menu {
   const on = state.ready && state.engine.settings.autoBackup;
   const item = (picture: string, label: string, click: () => void, enabled = true): MenuItemConstructorOptions => ({ label: label.replaceAll('&', '&&'), icon: resource(`menu/${picture}.png`), click, enabled });
+  const update = state.updates.state;
   return Menu.buildFromTemplate([
     item(`dot${icon[0].toUpperCase()}${icon.slice(1)}`, text, showWindow),
     ...(state.ready ? [item('ok', backupText, showWindow)] : []),
     { type: 'separator' },
     item('open', 'Open Game Saver', showWindow),
-    item('save', 'Backup all games', backupAllFromTray, state.ready && !state.engine.activity),
+    ...(update.status === 'available' ? [item('import', `Update to ${update.version}`, () => { state.updates.install().catch((e) => notify('Game Saver', errorMessage(e), 'error')); })] : []),
+    item('save', 'Back up all games', backupAllFromTray, state.ready && !state.engine.activity),
     item('folder', 'Open backups folder', () => openFolder(state.engine.settings.backupDir).catch((e) => notify('Game Saver', errorMessage(e), 'error')), state.ready),
     { type: 'separator' },
     item(on || !state.ready ? 'pause' : 'play', on || !state.ready ? 'Pause auto backup' : 'Resume auto backup',
@@ -70,7 +72,7 @@ export function updateTray(): void {
   if (!tray) return;
   const [icon, text] = trayStatus();
   const backupText = lastBackup();
-  const shown = `${icon}|${text}|${state.ready}|${backupText}`;
+  const shown = `${icon}|${text}|${state.ready}|${backupText}|${state.updates.state.status}|${state.updates.state.version}`;
   if (shown === trayState) return; // avoid needless work and flicker
   trayState = shown;
   tray.setImage(resource(`tray-${icon}.ico`));

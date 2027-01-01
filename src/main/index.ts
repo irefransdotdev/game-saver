@@ -6,6 +6,7 @@ import { allowPictures, servePictures } from './pictures.ts';
 import { createEngine, restart } from './startup.ts';
 import { state } from './state.ts';
 import { createTray } from './tray.ts';
+import { createUpdates, watchForUpdates } from './updates.ts';
 import { createWindow, lowerPriority, showWindow } from './window.ts';
 
 if (process.env.GAME_SAVER_DATA) app.setPath('userData', process.env.GAME_SAVER_DATA);
@@ -32,6 +33,7 @@ async function start(): Promise<void> {
   nativeTheme.themeSource = 'dark';
   Menu.setApplicationMenu(null);
   createEngine();
+  createUpdates();
   state.last = loadLastView(app.getPath('userData'), app.getVersion());
   servePictures();
   answerWindow();
@@ -39,4 +41,5 @@ async function start(): Promise<void> {
   else createWindow();
   createTray();
   await restart();
+  watchForUpdates();
 }

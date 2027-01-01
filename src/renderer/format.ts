@@ -1,5 +1,5 @@
 // Words, numbers and dates as people read them.
-import type { Account, GameView, Progress, Reason, ScanStep } from '../shared/types.ts';
+import type { Account, GameView, Progress, Reason, ScanStep, UpdateState } from '../shared/types.ts';
 import { ui } from './state.ts';
 
 export const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
@@ -30,6 +30,14 @@ export const SCAN_STEPS: Record<ScanStep, string> = {
   library: 'Reading your Steam library', check: 'Checking for a newer save list', download: 'Downloading the save list',
   prepare: 'Preparing the save list', games: 'Looking for your saves', end: '',
 };
+
+export function updateText(u: UpdateState, version: string): string {
+  if (u.status === 'available') return `Version ${u.version} is available. You have ${version}. Game Saver restarts to finish updating.`;
+  if (u.status === 'downloading') return `Downloading version ${u.version}, ${u.percent}%`;
+  if (u.status === 'installing') return `Installing version ${u.version}. Game Saver will restart.`;
+  if (u.status === 'off') return `You have version ${version}. Updates work in the installed app only.`;
+  return `You have version ${version}. ${u.checkedAt ? `Last checked ${ago(u.checkedAt)}.` : 'Not checked yet.'}`;
+}
 
 export function progressText(p: Progress): string {
   if (p.action === 'scan' && ui.view?.ready && ui.view.refreshing) return 'Checking for changes';

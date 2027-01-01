@@ -44,6 +44,6 @@ export function gamePage(): Children {
             h('button', { class: 'link', 'aria-label': `${b.pinned ? 'Unpin' : 'Pin'} backup from ${date(b.createdAt)}`, title: 'Pinned backups are never removed automatically', 'data-key': `p-${b.id}`, disabled: locked, onclick: () => run(`game-${g.appid}`, 'Updating', () => saver.call('pin', g.appid, b.id, !b.pinned)) }, icon('pin'), b.pinned ? 'Unpin' : 'Pin'),
             h('button', { class: 'link', 'aria-label': `Share backup from ${date(b.createdAt)}`, 'data-key': `s-${b.id}`, disabled: locked, onclick: () => openShare(g, b) }, icon('share'), 'Share'),
             h('button', { 'aria-label': `Restore backup from ${date(b.createdAt)}`, 'data-key': `r-${b.id}`, disabled: locked || g.running, onclick: () => openRestore(g, b.id) }, icon('restore'), 'Restore')))))
-        : h('p', { class: 'dim' }, hasSaves(g) ? 'No backups yet. Click Backup to create the first one.' : 'No backups yet.')),
+        : h('p', { class: 'dim' }, hasSaves(g) ? 'No backups yet. Click Back up to create the first one.' : 'No backups yet.')),
   ];
 }

@@ -1,9 +1,10 @@
 // What the window can ask the app to do. Both sides are checked against this list.
-import type { AutoBackupResult, BackupAccounts, BackupAllResult, BackupResult, GameRef, LibraryView, LocationPlan, LocationResult, Move, Progress, RestorePreview, Settings } from './types.ts';
+import type { AutoBackupResult, BackupAccounts, BackupAllResult, BackupResult, GameRef, LibraryView, LocationPlan, LocationResult, Move, Progress, RestorePreview, Settings, UpdateState } from './types.ts';
 
 export interface ReadyView extends LibraryView {
   ready: true;
   version: string;
+  update: UpdateState;
   /** Showing last time's list while this start's check is still running. */
   refreshing?: boolean;
   progress?: Progress | null;
@@ -35,6 +36,11 @@ export interface Api {
   openSaveFolder(appid: number, index: number): void;
   openBackup(appid: number, id: string): void;
   openBackupDir(): void;
+  checkForUpdates(): void;
+  /** Downloads the newer version, then restarts into it. */
+  installUpdate(): void;
+  /** Shows what is new, in the browser. */
+  openRelease(): void;
 }
 
 /** Messages from the app to the window. */
@@ -42,6 +48,7 @@ export interface Messages {
   changed: undefined;
   progress: Progress;
   'auto-backup': AutoBackupResult;
+  update: UpdateState;
   /** Show a page, e.g. 'settings'. */
   go: string;
 }

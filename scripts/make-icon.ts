@@ -34,7 +34,7 @@ app.whenReady().then(async () => {
   fs.mkdirSync('resources/menu', { recursive: true });
   const shapes: Record<string, string> = { dotOn: '#3fd06a', dotBusy: '#ffb020', dotPaused: '#9aa4b2', dotError: '#ff4d42' };
   for (const k in shapes) shapes[k] = `<circle cx="12" cy="12" r="6" fill="${shapes[k]}"/>`;
-  for (const k of ['open', 'save', 'folder', 'pause', 'play', 'settings', 'quit', 'ok'] as const) shapes[k] = `<path d="${ICONS[k]}" fill="none" stroke="#dfe5ec" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>`;
+  for (const k of ['open', 'save', 'folder', 'pause', 'play', 'settings', 'quit', 'ok', 'import'] as const) shapes[k] = `<path d="${ICONS[k]}" fill="none" stroke="#dfe5ec" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>`;
   for (const [name, shape] of Object.entries(shapes)) {
     const image = await draw(`<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 24 24">${shape}</svg>`);
     for (const scale of [1, 1.25, 1.5, 2]) fs.writeFileSync(`resources/menu/${name}${scale === 1 ? '' : `@${scale}x`}.png`, image.resize({ width: 16 * scale, height: 16 * scale, quality: 'best' }).toPNG());

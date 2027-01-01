@@ -105,6 +105,14 @@ export interface Settings {
   trayHintShown?: boolean;
 }
 
+/** off: this copy cannot update itself. version: the newer one, when there is one. */
+export interface UpdateState {
+  status: 'off' | 'idle' | 'checking' | 'latest' | 'available' | 'downloading' | 'installing';
+  version: string | null;
+  percent: number;
+  checkedAt: number | null;
+}
+
 export interface BackupInfo {
   id: string;
   createdAt: number;

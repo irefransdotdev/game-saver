@@ -10,6 +10,7 @@ import { forgetPictures } from './pictures.ts';
 import { applyLoginItem, restart } from './startup.ts';
 import { state } from './state.ts';
 import { notify, updateTray } from './tray.ts';
+import { openRelease } from './updates.ts';
 import { hasWindow, isOurs, openedWindow } from './window.ts';
 
 const SHARED = [{ name: 'Shared game save', extensions: ['gamesave'] }];
@@ -18,8 +19,8 @@ type Handlers = { [K in keyof Api]: (...args: Parameters<Api[K]>) => ReturnType<
 
 const handlers: Handlers = {
   async view() {
-    if (state.ready) return { ready: true, version: app.getVersion(), ...(await state.engine.view()) };
-    if (state.last && !state.startError) return { ready: true, refreshing: true, progress: state.progress, version: app.getVersion(), ...state.last.view };
+    if (state.ready) return { ready: true, version: app.getVersion(), update: state.updates.state, ...(await state.engine.view()) };
+    if (state.last && !state.startError) return { ready: true, refreshing: true, progress: state.progress, version: app.getVersion(), update: state.updates.state, ...state.last.view };
     return { ready: false, error: state.startError, progress: state.progress };
   },
   retry: () => restart(),
@@ -64,6 +65,9 @@ const handlers: Handlers = {
   async openSaveFolder(appid, index) { await openFolder(state.engine.games.get(appid)?.folders[index]?.path); },
   async openBackup(appid, id) { await openFolder(await state.engine.snapshotDir(appid, id)); },
   async openBackupDir() { await openFolder(state.engine.settings.backupDir); },
+  checkForUpdates: () => state.updates.check(),
+  installUpdate: () => state.updates.install(),
+  openRelease: () => openRelease(),
 };
 
 export function answerWindow(): void {

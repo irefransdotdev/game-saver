@@ -36,10 +36,15 @@ function render(): void {
   }
 }
 
-// Many changes can arrive at once (Backup all games), so refreshes are grouped.
+// Many changes can arrive at once (Back up all games), so refreshes are grouped.
 let pending: number | undefined;
 saver.on('changed', () => { clearTimeout(pending); pending = setTimeout(refresh, 60); });
 saver.on('progress', (p) => { ui.progress = unfinished(p); if (ui.view?.ready) renderStatus(); else if (!startError()) render(); });
+saver.on('update', (u) => {
+  if (!ui.view?.ready) return;
+  ui.view.update = u;
+  if (ui.page === 'settings' && !document.activeElement?.matches('[type=number]')) render(); else renderStatus();
+});
 saver.on('go', (page) => { if (ui.view?.ready && !dialog.open) go(page as Page); else ui.page = page as Page; });
 saver.on('auto-backup', (r) => {
   if (r.status === 'created') toast(`${r.name}: saves backed up`);

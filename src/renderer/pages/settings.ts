@@ -1,13 +1,13 @@
 import type { Settings } from '../../shared/types.ts';
-import { call, clearCache } from '../actions.ts';
+import { call, checkForUpdates, clearCache, installUpdate } from '../actions.ts';
 import { changeLocation } from '../dialogs/location.ts';
 import { h, icon, inputOf } from '../dom.ts';
 import type { Child, Children } from '../dom.ts';
-import { ago, plural, size } from '../format.ts';
+import { ago, plural, size, updateText } from '../format.ts';
 import { current, refresh, run, saver, toast, ui } from '../state.ts';
 
 export function settingsPage(): Children {
-  const { settings: s, database: d } = current();
+  const { settings: s, database: d, update: u, version } = current();
   const update = (patch: Partial<Settings>) => run('settings', '', () => saver.call('updateSettings', patch));
   const row = (id: string | null, title: string, help: string | Child[], control: HTMLElement) => h('div', { class: 'setting' }, h('div', {}, id ? h('label', { for: id }, title) : h('strong', {}, title), h('div', { class: 'dim' }, help)), control);
   const check = (id: string, key: 'autoBackup' | 'startWithWindows') => h('input', { type: 'checkbox', id, 'data-key': id, checked: s[key], onchange: (e) => update({ [key]: inputOf(e).checked }) });
@@ -20,6 +20,10 @@ export function settingsPage(): Children {
     row('login', 'Start with Windows', 'Opens quietly in the tray when you sign in.', check('login', 'startWithWindows')),
     row('keep', 'Backups to keep per game', 'Older ones are removed after a new backup. Pinned, shared and before-restore backups are always kept.',
       h('input', { type: 'number', id: 'keep', 'data-key': 'keep', min: 1, max: 100, value: s.keep, onchange: (e) => update({ keep: inputOf(e).valueAsNumber }) })),
+    row(null, 'Updates', updateText(u, version), h('div', { class: 'actions' },
+      u.version !== null && h('button', { 'data-key': 'release', onclick: () => call('openRelease') }, "What's new"),
+      u.status === 'available' ? h('button', { class: 'primary', 'data-key': 'update', disabled: ui.busy.has('update'), onclick: installUpdate }, icon('import'), 'Update now')
+        : h('button', { 'data-key': 'update', disabled: !['idle', 'latest'].includes(u.status) || ui.busy.has('update'), onclick: checkForUpdates }, ui.busy.get('update') ?? (u.status === 'checking' ? 'Checking' : 'Check for updates')))),
     row(null, 'Save location database', d.games ? `Knows ${plural(d.games, 'game')}. Last checked ${ago(d.checkedAt)}. Checked weekly.` : 'Not downloaded yet.',
       h('button', { 'data-key': 'db', disabled: ui.busy.has('db'), onclick: () => run('db', 'Updating', async () => { await saver.call('refreshDatabase'); await refresh(); if (!current().warnings.length) toast('Save database is up to date'); }) }, ui.busy.get('db') ?? 'Update now')),
     row(null, 'Cache', `Game pictures, the save list and the last results${ui.cacheBytes === undefined ? '' : `, ${size(ui.cacheBytes)}`}. They make the app open faster and are downloaded again when needed. Your backups and settings are kept.`,

@@ -1,7 +1,7 @@
 import { contextBridge, ipcRenderer } from 'electron';
 import type { Saver } from '../shared/api.ts' with { 'resolution-mode': 'import' };
 
-const CHANNELS = ['changed', 'progress', 'auto-backup', 'go'];
+const CHANNELS = ['changed', 'progress', 'auto-backup', 'update', 'go'];
 
 const saver: Saver = {
   async call(name, ...args) {

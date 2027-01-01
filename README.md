@@ -10,7 +10,7 @@ Get `Game-Saver-Setup-<version>.exe` from the [latest release](https://github.co
 
 Windows may say "Windows protected your PC", because the installer is not signed with a paid certificate. If you downloaded it from this page, choose **More info**, then **Run anyway**.
 
-To update, quit Game Saver from its tray icon, then run the newer installer. Uninstalling keeps your backups and settings.
+Game Saver checks for a newer version when it starts and every 6 hours. When there is one, choose **Update** in the window or the tray menu: it downloads the new version, waits for any running backup, and restarts. Version 1.1.0 and older cannot do this, so to leave those, quit Game Saver from its tray icon and run the newer installer once. Uninstalling keeps your backups and settings.
 
 ## Use it
 
@@ -33,7 +33,7 @@ Game Saver changes the account ID in folder and file names. It does not change w
 - Backups: `E:\GameSaves` unless you change it in Settings (on a PC without an E: drive, the drive with the most free space). Inside: `<game> [<app id>]\<date>\files`. Ordinary files you can copy by hand.
 - Settings and the save database: `%APPDATA%\Game Saver`
 
-Save locations come from Steam's own cloud rules, Steam's cloud folders, the [Ludusavi manifest](https://github.com/mtkennerly/ludusavi-manifest) (data from PCGamingWiki), and folders you add. The app goes online only to download that manifest, and to fetch a game's image from Steam's public servers when Steam has not cached it. Those image requests contain the game's app ID. Images are kept in `%APPDATA%\Game Saver\art`.
+Save locations come from Steam's own cloud rules, Steam's cloud folders, the [Ludusavi manifest](https://github.com/mtkennerly/ludusavi-manifest) (data from PCGamingWiki), and folders you add. The app goes online only to download that manifest, to look for and download new versions on GitHub, and to fetch a game's image from Steam's public servers when Steam has not cached it. Those image requests contain the game's app ID. Images are kept in `%APPDATA%\Game Saver\art`.
 
 ## Develop
 
@@ -63,4 +63,8 @@ tests/
 
 `engine`, `steam`, `data` and `system` have no Electron code, so they can be tested with Node alone. `node scripts/probe.ts <cache file>` lists what would be found on this PC without changing anything.
 
-To release a new version, change `version` in `package.json`, run `npm run build`, and attach the installer to a GitHub Release.
+To release a new version, change `version` in `package.json`, run `npm run build`, then publish a GitHub Release tagged `v<version>` with these three files from `dist`:
+
+- `Game-Saver-Setup-<version>.exe`
+- `Game-Saver-Setup-<version>.exe.blockmap`, which lets the app download only what changed
+- `latest.yml`, which tells installed copies about the new version. Without it they cannot update
