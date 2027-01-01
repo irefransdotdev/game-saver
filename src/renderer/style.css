@@ -85,9 +85,10 @@ button:is(.done, .good):disabled { opacity: 1; }
 .do-restore { grid-column: 1; } .do-backup { grid-column: 2; }
 /* Icon under the status dot, text under the status text. */
 button.link.locate { padding: 2px 6px; margin: 3px 0 0 -8px; gap: 5px; font-size: 13px; }
-/* A quiet link, as grey as the date above it until pointed at: it is on every row. */
-button.link.view { display: block; padding: 0; margin: 2px 0 0 15px; border-radius: 2px; font-size: 13px; color: var(--dim); text-decoration: underline; text-decoration-color: #98a3b34d; text-underline-offset: 3px; }
-button.link.view:hover { background: none; color: var(--accent); text-decoration-color: currentColor; }
+/* Quiet links, as grey as the text around them until pointed at: they are on every row. */
+button.link.soft { padding: 0; border-radius: 2px; font-size: 13px; color: var(--dim); text-decoration: underline; text-decoration-color: #98a3b34d; text-underline-offset: 3px; }
+button.link.soft:is(:hover, :focus-visible) { background: none; color: var(--accent); text-decoration-color: currentColor; }
+button.link.view { display: block; margin: 2px 0 0 15px; }
 .locate .icon { width: 12px; height: 12px; stroke-width: 2.4; }
 [data-tip] { position: relative; }
 [data-tip]:is(:hover, :focus-visible)::after { content: attr(data-tip); position: absolute; z-index: 2; left: calc(100% + 8px); top: 50%; translate: 0 -50%; width: 270px; padding: 9px 12px; white-space: normal; text-align: left; font-size: 13px; font-weight: 400; color: var(--text); background: var(--raised); border: 1px solid #3a4656; border-radius: 6px; box-shadow: 0 6px 20px rgb(0 0 0 / .45); pointer-events: none; }

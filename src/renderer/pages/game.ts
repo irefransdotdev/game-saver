@@ -33,7 +33,7 @@ export function gamePage(): Children {
       g.customFolders.length > 0 && h('ul', { class: 'rows' }, g.customFolders.map((f) => h('li', {},
         h('div', {}, h('div', { class: 'path' }, f), h('div', { class: 'dim' }, 'Added by you')),
         h('button', { class: 'link', 'aria-label': `Stop using ${f}`, 'data-key': `rm-${f}`, disabled: locked, onclick: () => run(`game-${g.appid}`, 'Updating', () => saver.call('removeFolder', g.appid, f)) }, 'Stop using'))))),
-    h('section', {},
+    h('section', { id: 'backups' },
       h('header', {}, h('h2', {}, 'Backups')),
       g.backups.length
         ? h('ul', { class: 'rows' }, g.backups.map((b) => h('li', {},

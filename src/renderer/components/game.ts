@@ -1,7 +1,7 @@
 // The parts of a game shown in the list and on its own page.
 import { needsBackup } from '../../shared/labels.ts';
 import type { GameView } from '../../shared/types.ts';
-import { addFolder, backup, viewLocation } from '../actions.ts';
+import { addFolder, backup, viewBackups, viewLocation } from '../actions.ts';
 import { openRestore } from '../dialogs/restore.ts';
 import { h, icon, spinner, startedAgo } from '../dom.ts';
 import type { Child } from '../dom.ts';
@@ -18,10 +18,11 @@ export function summary(g: GameView, detail = false): Child[] {
     never: () => 'Not backed up yet',
     none: () => (g.backups.length ? 'No saves on this PC, backup available' : 'No saves found'),
   }[g.status]()];
+  const count = plural(g.backups.length, 'backup');
   const facts = [
     own && h('time', { datetime: new Date(own.createdAt).toISOString(), title: 'Last backup' }, date(own.createdAt)),
     hasSaves(g) && h('span', {}, detail ? `${size(g.bytes)} in ${plural(g.files, 'file')}` : size(g.bytes)),
-    g.backups.length > 0 && h('span', {}, plural(g.backups.length, 'backup')),
+    g.backups.length > 0 && h('span', {}, detail ? count : h('button', { class: 'link soft', 'data-key': `backups-${g.appid}`, 'aria-label': `View ${count} of ${g.name}`, onclick: () => viewBackups(g) }, count)),
   ].filter(Boolean);
   return [h('div', { class: `state ${state}` }, text), facts.length > 0 && h('div', { class: 'facts num' }, facts)];
 }
@@ -45,7 +46,7 @@ export const locateLink = (g: GameView) => !hasSaves(g) && !g.backups.length && 
 }, icon('addFolder'), 'Locate game save');
 
 export const viewLink = (g: GameView) => g.folders.length > 0 && h('button', {
-  class: 'link view', 'data-key': `view-${g.appid}`, 'aria-label': `Open save folder of ${g.name}`, title: g.folders.map((f) => f.path).join('\n'), onclick: () => viewLocation(g),
+  class: 'link soft view', 'data-key': `view-${g.appid}`, 'aria-label': `Open save folder of ${g.name}`, title: g.folders.map((f) => f.path).join('\n'), onclick: () => viewLocation(g),
 }, 'Open save folder');
 
 /** How far the backup or restore of this game is, from 0 to 1. null when there is none. */

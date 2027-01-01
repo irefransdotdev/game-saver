@@ -18,6 +18,8 @@ export const backupAll = () => run('all', 'Backing up', async () => {
 export const addFolder = (g: GameView) => run(`game-${g.appid}`, 'Adding', async () => { if (await saver.call('addFolder', g.appid)) toast('Save folder added'); });
 /** Opens the save folder. A game with several shows its page, where each one is listed. */
 export const viewLocation = (g: GameView) => (g.folders.length === 1 ? call('openSaveFolder', g.appid, 0) : go('game', g.appid));
+/** Shows the game's page at its list of backups. */
+export const viewBackups = (g: GameView) => { go('game', g.appid); document.getElementById('backups')?.scrollIntoView(); };
 export const importSave = () => run('import', 'Importing', async () => {
   const r = await saver.call('importShare');
   if (!r) return;
