@@ -1,0 +1,49 @@
+import { addFolder, call } from '../actions.ts';
+import { buttons, summary, uninstalledTag } from '../components/game.ts';
+import { openRestore } from '../dialogs/restore.ts';
+import { openShare } from '../dialogs/share.ts';
+import { h, icon } from '../dom.ts';
+import type { Children } from '../dom.ts';
+import { REASONS, date, hasSaves, plural, size } from '../format.ts';
+import { listPage } from './list.ts';
+import { current, go, run, saver, ui } from '../state.ts';
+
+export function gamePage(): Children {
+  const g = current().games.find((x) => x.appid === ui.appid);
+  if (!g) { ui.page = 'all'; return listPage(); }
+  const locked = ui.busy.has(`game-${g.appid}`) || ui.busy.has('all');
+  const hero = h('img', { src: `art://game/${g.appid}/hero`, alt: '' });
+  const heroBox = h('div', { class: 'hero' }, hero);
+  hero.addEventListener('error', () => heroBox.remove());
+  return [
+    h('button', { class: 'link', 'data-key': 'back', onclick: () => go('all') }, icon('back'), 'All games'),
+    heroBox,
+    h('div', { class: 'head' },
+      h('div', {}, h('div', { class: 'title' }, h('h1', {}, g.name), uninstalledTag(g)), summary(g, true)),
+      buttons(g, true)),
+    h('section', {},
+      h('header', {}, h('h2', {}, 'Save locations'), h('button', { 'data-key': 'add', disabled: locked, onclick: () => addFolder(g) }, icon('addFolder'), hasSaves(g) ? 'Add another folder' : 'Locate game save')),
+      g.folders.length || g.registry
+        ? h('ul', { class: 'rows' },
+          g.folders.map((f, i) => h('li', {},
+            h('div', {}, h('div', { class: 'path' }, f.path), h('div', { class: 'dim' }, `Found by: ${f.sources.join(', ')}`)),
+            h('button', { class: 'link', 'aria-label': `Open ${f.path}`, 'data-key': `loc-${i}`, onclick: () => call('openSaveFolder', g.appid, i) }, icon('folder'), 'Open folder'))),
+          g.registry > 0 && h('li', {}, h('div', {}, `${plural(g.registry, 'save entry', 'save entries')} in the Windows registry`)))
+        : h('p', { class: 'dim' }, 'No saves were found in the places this game is known to use. Play it once and rescan, or choose Locate game save if you know the folder.'),
+      g.customFolders.length > 0 && h('ul', { class: 'rows' }, g.customFolders.map((f) => h('li', {},
+        h('div', {}, h('div', { class: 'path' }, f), h('div', { class: 'dim' }, 'Added by you')),
+        h('button', { class: 'link', 'aria-label': `Stop using ${f}`, 'data-key': `rm-${f}`, disabled: locked, onclick: () => run(`game-${g.appid}`, 'Updating', () => saver.call('removeFolder', g.appid, f)) }, 'Stop using'))))),
+    h('section', {},
+      h('header', {}, h('h2', {}, 'Backups')),
+      g.backups.length
+        ? h('ul', { class: 'rows' }, g.backups.map((b) => h('li', {},
+          h('div', { class: 'num' }, h('span', {}, date(b.createdAt)), REASONS[b.reason] && h('span', { class: 'tag' }, REASONS[b.reason]), b.pinned && h('span', { class: 'tag' }, 'Pinned'),
+            h('div', { class: 'dim' }, `${size(b.bytes)}, ${plural(b.files, 'item')}${b.originalCreatedAt ? `, saved ${date(b.originalCreatedAt)}` : ''}`)),
+          h('div', { class: 'actions' },
+            h('button', { class: 'link', 'aria-label': `Open backup from ${date(b.createdAt)}`, 'data-key': `o-${b.id}`, onclick: () => call('openBackup', g.appid, b.id) }, icon('folder'), 'Open folder'),
+            h('button', { class: 'link', 'aria-label': `${b.pinned ? 'Unpin' : 'Pin'} backup from ${date(b.createdAt)}`, title: 'Pinned backups are never removed automatically', 'data-key': `p-${b.id}`, disabled: locked, onclick: () => run(`game-${g.appid}`, 'Updating', () => saver.call('pin', g.appid, b.id, !b.pinned)) }, icon('pin'), b.pinned ? 'Unpin' : 'Pin'),
+            h('button', { class: 'link', 'aria-label': `Share backup from ${date(b.createdAt)}`, 'data-key': `s-${b.id}`, disabled: locked, onclick: () => openShare(g, b) }, icon('share'), 'Share'),
+            h('button', { 'aria-label': `Restore backup from ${date(b.createdAt)}`, 'data-key': `r-${b.id}`, disabled: locked || g.running, onclick: () => openRestore(g, b.id) }, icon('restore'), 'Restore')))))
+        : h('p', { class: 'dim' }, hasSaves(g) ? 'No backups yet. Choose Back up to make the first one.' : 'No backups yet.')),
+  ];
+}

@@ -1,0 +1,160 @@
+// Shapes shared by the whole app, the window included. Types only: nothing here exists at run time.
+
+/** Windows folders and launchers on this PC. null means it is missing. */
+export interface Env {
+  home: string;
+  userName: string;
+  documents: string | null;
+  savedGames: string | null;
+  localAppData: string | null;
+  localLow: string | null;
+  roaming: string | null;
+  programData: string | null;
+  publicDir: string | null;
+  winDir: string | null;
+  steamPath: string | null;
+  ubisoftPath: string | null;
+  /** Only set by tests; normally worked out from the game's drive. */
+  cpySaves?: string;
+}
+
+export interface Drive { letter: string; freeBytes: number }
+
+export interface GameRef { appid: number; name: string }
+
+export interface Game extends GameRef {
+  /** null when the game is not installed. */
+  installPath: string | null;
+  library: string | null;
+  /** App IDs that share this game's install folder. */
+  aliases: number[];
+}
+
+export interface Account { id: number; name: string }
+
+/** Restore one account's saves for another. */
+export interface Move { from: number; to: number }
+
+/** A location that means the same on every PC: a named root plus a path with forward slashes. */
+export interface PortablePath { root: string; rel: string }
+
+export interface LocatedFile extends PortablePath { abs: string; size: number; mtimeMs: number }
+
+export interface StoredFile extends PortablePath { size: number; mtimeMs: number; sha256: string }
+
+export interface StoredKey { key: string; file: string; sha256: string }
+
+export interface SaveFolder { path: string; sources: string[] }
+
+export interface LocatedSaves { files: LocatedFile[]; registry: string[] }
+
+export type Reason = 'manual' | 'auto' | 'pre-restore' | 'imported';
+
+/** What is written to snapshot.json. */
+export interface SnapshotData extends GameRef {
+  version: 1;
+  createdAt: number;
+  reason: Reason;
+  pinned: boolean;
+  totalBytes: number;
+  files: StoredFile[];
+  registry: StoredKey[];
+  accounts?: number[];
+  /** When a shared save was first backed up by the person who shared it. */
+  originalCreatedAt?: number;
+}
+
+export interface Snapshot extends SnapshotData { id: string; dir: string }
+
+/** total is null while there is no way to tell how much is left; done === total means finished. */
+export interface Count { done: number; total: number | null }
+export type OnProgress = (count: { done: number; total: number }) => void;
+
+export type Action = 'backup' | 'restore' | 'move';
+export type ScanStep = 'library' | 'check' | 'download' | 'prepare' | 'games' | 'end';
+export interface ScanProgress extends Count { action: 'scan'; step: ScanStep }
+export interface CopyProgress extends Count { action: Action; appid?: number; name?: string; index?: number; count?: number }
+export type Progress = ScanProgress | CopyProgress;
+
+export interface RegistryAccess {
+  exists(key: string): Promise<boolean>;
+  export(key: string, file: string): Promise<void>;
+  import(file: string): Promise<void>;
+}
+
+/** Everything the app asks Windows and Steam, so tests can replace it. */
+export interface SystemAccess {
+  readSystemEnv(): Promise<Env>;
+  readRunningApps(watched?: number[]): Promise<Set<number>>;
+  registry: RegistryAccess;
+  listDrives?(): Promise<Drive[]>;
+  readActiveAccount?(): Promise<number | null>;
+}
+
+export interface ManifestEntry { name: string; files: string[]; registry: string[]; primary: boolean }
+export type ManifestGames = Record<number, ManifestEntry[]>;
+export interface Manifest { games: ManifestGames; total: number; checkedAt: number; error: string | null }
+
+export interface Settings {
+  backupDir: string;
+  keep: number;
+  autoBackup: boolean;
+  startWithWindows: boolean;
+  /** Folders the user added, by app ID. */
+  customFolders: Record<number, string[]>;
+  trayHintShown?: boolean;
+}
+
+export interface BackupInfo {
+  id: string;
+  createdAt: number;
+  reason: Reason;
+  pinned: boolean;
+  bytes: number;
+  files: number;
+  originalCreatedAt?: number;
+}
+
+export interface GameStatus {
+  files: number;
+  registry: number;
+  bytes: number;
+  folders: SaveFolder[];
+  status: 'none' | 'ok' | 'changed' | 'never';
+  steamCloud: boolean;
+  backups: BackupInfo[];
+}
+
+export interface GameView extends GameStatus, GameRef {
+  installed: boolean;
+  running: boolean;
+  customFolders: string[];
+}
+
+export interface LibraryView {
+  games: GameView[];
+  settings: Settings;
+  freeBytes: number | null;
+  warnings: string[];
+  database: { games: number; checkedAt: number };
+}
+
+export interface BackupResult { status: 'created' | 'unchanged' | 'empty'; files: number }
+export interface BackupAllResult { created: number; unchanged: number; empty: number; failed: { name: string; error: string }[] }
+export type AutoBackupResult = { name: string } & (BackupResult | { status: 'failed'; error: string });
+export interface BackupAccounts { sources: Account[]; targets: Account[]; active: number | null }
+
+export interface RestorePreview {
+  createdAt: number;
+  files: number;
+  registry: number;
+  replaces: number;
+  currentSavedAt: number;
+  backupSavedAt: number;
+  steamCloud: boolean;
+  ownerInside: boolean;
+}
+
+export interface Stored { games: number; snapshots: number; bytes: number }
+export interface LocationPlan extends Stored { dir: string; from: string }
+export interface LocationResult { dir: string; moved: number; leftovers: boolean }

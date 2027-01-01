@@ -1,0 +1,75 @@
+{
+  "name": "game-saver",
+  "productName": "Game Saver",
+  "version": "1.1.0",
+  "description": "Backs up and restores Steam game saves on a local drive",
+  "private": true,
+  "type": "module",
+  "main": "out/main/index.js",
+  "scripts": {
+    "setup": "install-electron && npm run compile && node scripts/brand.ts && npm run shortcut",
+    "compile": "node scripts/compile.ts",
+    "prestart": "node scripts/brand.ts && npm run compile",
+    "start": "electron .",
+    "test": "node --test \"tests/*.test.ts\"",
+    "shortcut": "electron scripts/shortcut.ts",
+    "typecheck": "tsc && tsc -p src/renderer --noEmit",
+    "lint": "npm run typecheck && eslint . --max-warnings 0",
+    "prebuild": "npm run lint && npm test && npm run compile",
+    "build": "electron-builder --win nsis --publish never"
+  },
+  "dependencies": {
+    "js-yaml": "^5.6.2",
+    "koffi": "^3.6.0"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@types/node": "^24.19.5",
+    "electron": "^45.8.3",
+    "electron-builder": "^26.18.0",
+    "eslint": "^10.17.0",
+    "globals": "^17.15.1",
+    "rcedit": "^5.0.2",
+    "typescript": "~6.0",
+    "typescript-eslint": "^8.79.0"
+  },
+  "author": "Game Saver",
+  "build": {
+    "appId": "GameSaver.Desktop",
+    "productName": "Game Saver",
+    "directories": {
+      "output": "dist",
+      "buildResources": "resources"
+    },
+    "files": [
+      "out/**/*",
+      "resources/**/*",
+      "package.json"
+    ],
+    "electronLanguages": [
+      "en-US"
+    ],
+    "win": {
+      "icon": "resources/icon.ico",
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "nsis": {
+      "artifactName": "Game-Saver-Setup-${version}.${ext}",
+      "oneClick": true,
+      "perMachine": false,
+      "createDesktopShortcut": "always",
+      "createStartMenuShortcut": true,
+      "deleteAppDataOnUninstall": false
+    }
+  },
+  "engines": {
+    "node": ">=22.18"
+  }
+}

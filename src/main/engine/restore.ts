@@ -1,0 +1,93 @@
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { hashFile, pool } from './backup.ts';
+import { retarget } from '../steam/accounts.ts';
+import { fromPortable, isSafeRegistryKey, rootsFor, toPortable } from './locate.ts';
+import type { LocationChecker } from './locate.ts';
+import type { Env, Game, Move, OnProgress, PortablePath, RegistryAccess, Snapshot, StoredFile } from '../../shared/types.ts';
+import { errorMessage } from '../../shared/errors.ts';
+
+const win = path.win32;
+
+/** A file to restore: where its copy is stored and where it goes. */
+export interface PlannedFile extends StoredFile { target: string; stored: string }
+
+/** allowed: for saves from other people, the only places they may be written to. */
+interface PlanOptions { move?: Move; allowed?: LocationChecker }
+
+/** Works out and checks every destination before anything is written. */
+export async function planRestore(snapshot: Snapshot, game: Game, env: Env, { move, allowed }: PlanOptions = {}): Promise<PlannedFile[]> {
+  const roots = rootsFor(env, game);
+  const files: PlannedFile[] = [];
+  for (const f of snapshot.files) {
+    const target = fromPortable(move ? { root: f.root, rel: retarget(f.rel, move.from, move.to) } : f, roots);
+    if (!target) {
+      throw new Error(f.root === 'gameInstall'
+        ? 'This game keeps its saves in its install folder. Reinstall the game first, then restore.'
+        : f.root === 'ubisoft' ? 'Install Ubisoft Connect first, then restore.' : `The location "${f.root}" does not exist on this PC.`);
+    }
+    if (allowed && !allowed.file(target)) throw new Error('This shared save wants to put files outside the places this game is known to use, so it was not restored.');
+    files.push({ ...f, target, stored: win.join(snapshot.dir, 'files', f.root, ...f.rel.split('/')) });
+  }
+  for (const r of snapshot.registry) {
+    if (!isSafeRegistryKey(r.key) || (allowed && !allowed.registryKey(r.key)) || !/^\d+\.reg$/.test(r.file)) throw new Error('This backup contains an unsafe registry entry.');
+  }
+  return files;
+}
+
+async function verify(snapshot: Snapshot, files: PlannedFile[]): Promise<void> {
+  const damaged = () => new Error('This backup is damaged, so nothing was restored. Try an older one.');
+  await pool(files, async (f) => {
+    const hash = await hashFile(f.stored).catch(() => null);
+    if (hash !== f.sha256) throw damaged();
+  });
+  for (const r of snapshot.registry) {
+    const file = win.join(snapshot.dir, 'registry', r.file);
+    if (await hashFile(file).catch(() => null) !== r.sha256) throw damaged();
+    // A .reg file can write anywhere, so every section must belong to the recorded key.
+    const allowed = r.key.replace(/^HKCU\\/i, 'HKEY_CURRENT_USER\\').toLowerCase();
+    for (const [, section] of (await fs.readFile(file, 'utf16le')).matchAll(/^\[(.+)\]\r?$/gm)) {
+      const s = section.toLowerCase();
+      if (s !== allowed && !s.startsWith(`${allowed}\\`)) throw damaged();
+    }
+  }
+}
+
+interface RestoreJob extends PlanOptions {
+  snapshot: Snapshot;
+  game: Game;
+  env: Env;
+  registry: RegistryAccess;
+  backupCurrent: (targets: (PortablePath & { abs: string })[]) => Promise<void>;
+  onProgress?: OnProgress;
+}
+
+/**
+ * backupCurrent(targets) must save what is on disk now; it runs after all checks and before any write.
+ * Files that exist now but are not in the snapshot are left alone.
+ */
+export async function restoreSnapshot({ snapshot, game, env, registry, backupCurrent, onProgress, move, allowed }: RestoreJob): Promise<{ restored: number }> {
+  const files = await planRestore(snapshot, game, env, { move, allowed });
+  await verify(snapshot, files);
+  await backupCurrent(files.map((f) => ({ ...toPortable(f.target, rootsFor(env, game)), abs: f.target })));
+
+  for (const d of new Set(files.map((f) => win.dirname(f.target)))) await fs.mkdir(d, { recursive: true });
+  let done = 0;
+  try {
+    await pool(files, async (f) => {
+      const tmp = `${f.target}.gamesaver-tmp`;
+      try {
+        await fs.copyFile(f.stored, tmp);
+        if (await hashFile(tmp) !== f.sha256) throw new Error(`${win.basename(f.target)} could not be written correctly.`);
+        await fs.utimes(tmp, new Date(), new Date(f.mtimeMs));
+        await fs.chmod(f.target, 0o666).catch(() => {});
+        await fs.rename(tmp, f.target);
+      } catch (e) { await fs.rm(tmp, { force: true }).catch(() => {}); throw e; }
+      onProgress?.({ done: ++done, total: files.length });
+    });
+    for (const r of snapshot.registry) await registry.import(win.join(snapshot.dir, 'registry', r.file));
+  } catch (e) {
+    throw new Error(`Restore stopped after ${done} of ${files.length} files: ${errorMessage(e)} Your earlier saves are in the newest backup.`, { cause: e });
+  }
+  return { restored: files.length + snapshot.registry.length };
+}

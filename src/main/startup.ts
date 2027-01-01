@@ -1,0 +1,65 @@
+// Creates the engine, connects it to the window and tray, and runs the first check.
+import { app } from 'electron';
+import fs from 'node:fs';
+import { errorMessage } from '../shared/errors.ts';
+import type { Env, SystemAccess } from '../shared/types.ts';
+import { saveLastView } from './data/cache.ts';
+import { Engine } from './engine/engine.ts';
+import { state } from './state.ts';
+import * as system from './system/windows.ts';
+import { notify, updateTray } from './tray.ts';
+import { send } from './window.ts';
+
+let saveTimer: NodeJS.Timeout | undefined;
+
+export function createEngine(): void {
+  let sys: SystemAccess = system;
+  if (process.env.GAME_SAVER_ENV && !app.isPackaged) { // lets the UI be tested against a fake Steam folder
+    const env = JSON.parse(fs.readFileSync(process.env.GAME_SAVER_ENV, 'utf8')) as Env;
+    sys = { ...system, readSystemEnv: async () => env };
+  }
+  state.engine = new Engine({ dataDir: app.getPath('userData'), sys });
+  state.engine.on('changed', () => { send('changed'); rememberView(); });
+  state.engine.on('running', () => { send('changed'); updateTray(); });
+  state.engine.on('activity', updateTray);
+  state.engine.on('progress', (p) => { state.progress = p; send('progress', p); });
+  state.engine.on('auto-backup', (r) => {
+    send('auto-backup', r);
+    if (r.status === 'created') notify('Saves backed up', `${r.name}: ${r.files} ${r.files === 1 ? 'file' : 'files'}`);
+    state.lastError = r.status === 'failed' ? `Backup failed for ${r.name}` : null;
+    updateTray();
+    if (r.status === 'failed') notify('Backup failed', `${r.name}: ${r.error}`, 'error');
+  });
+}
+
+/** Many changes can arrive at once (Back up all), so they are saved together. */
+function rememberView(): void {
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(async () => {
+    try { if (state.ready) await saveLastView(app.getPath('userData'), app.getVersion(), state.engine.env.steamPath, await state.engine.view()); } catch { /* only makes the next start slower */ }
+  }, 1000);
+}
+
+async function init(): Promise<void> {
+  state.startError = null;
+  try {
+    await state.engine.init();
+    state.ready = true;
+    state.last = null;
+    applyLoginItem();
+    rememberView();
+  } catch (e) { state.startError = errorMessage(e); }
+  updateTray();
+  send('changed');
+}
+
+/** Runs the first check, or tries again after it failed. */
+export const restart = () => (state.starting = init());
+
+export function applyLoginItem(): void {
+  if (process.env.GAME_SAVER_DATA) return; // test profile
+  app.setLoginItemSettings({
+    openAtLogin: state.engine.settings.startWithWindows, name: 'Game Saver', path: process.execPath,
+    args: app.isPackaged ? ['--hidden'] : [`"${app.getAppPath()}"`, '--hidden'],
+  });
+}

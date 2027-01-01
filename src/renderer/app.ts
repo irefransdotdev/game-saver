@@ -1,0 +1,52 @@
+// Draws the window again whenever something changes.
+import { errorMessage } from '../shared/errors.ts';
+import { startScreen } from './components/progress.ts';
+import { renderNav } from './components/sidebar.ts';
+import { renderStatus } from './components/status-bar.ts';
+import { $, dialog, h } from './dom.ts';
+import { unfinished } from './format.ts';
+import { gamePage } from './pages/game.ts';
+import { listPage } from './pages/list.ts';
+import { settingsPage } from './pages/settings.ts';
+import { go, onRender, refresh, saver, startError, toast, ui } from './state.ts';
+import type { Page } from './state.ts';
+
+function render(): void {
+  // Rebuilding the page must not steal keyboard focus or the text cursor.
+  const focused = document.activeElement;
+  const active = focused instanceof HTMLElement ? focused.dataset.key : undefined;
+  const caret = active === 'search' && focused instanceof HTMLInputElement ? focused.selectionStart : null;
+  document.body.classList.toggle('starting', !ui.view?.ready); // only the progress, or why it could not start
+  renderStatus();
+  if (!ui.view?.ready) {
+    $('main').replaceChildren(startError()
+      ? h('div', { class: 'empty' }, h('h2', {}, 'Game Saver could not start'), h('p', {}, startError()), h('button', { onclick: () => { ui.view = null; render(); saver.call('retry').catch((e) => toast(errorMessage(e), true)); } }, 'Try again'))
+      : startScreen());
+    return;
+  }
+  renderNav();
+  const top = $('main').scrollTop;
+  const content = ui.page === 'settings' ? settingsPage() : ui.page === 'game' ? gamePage() : listPage();
+  $('main').replaceChildren(...content.flat().filter((c) => c !== null && c !== undefined && c !== false));
+  $('main').scrollTop = top;
+  if (active) {
+    const el = document.querySelector<HTMLInputElement | HTMLButtonElement>(`[data-key="${CSS.escape(active)}"]`);
+    if (el && !el.disabled) { el.focus({ preventScroll: true }); if (caret !== null && el instanceof HTMLInputElement) el.setSelectionRange(caret, caret); }
+    else if (!dialog.open) $('main').focus({ preventScroll: true });
+  }
+}
+
+// Many changes can arrive at once (Back up all), so refreshes are grouped.
+let pending: number | undefined;
+saver.on('changed', () => { clearTimeout(pending); pending = setTimeout(refresh, 60); });
+saver.on('progress', (p) => { ui.progress = unfinished(p); if (ui.view?.ready) renderStatus(); else if (!startError()) render(); });
+saver.on('go', (page) => { if (ui.view?.ready && !dialog.open) go(page as Page); else ui.page = page as Page; });
+saver.on('auto-backup', (r) => {
+  if (r.status === 'created') toast(`${r.name}: saves backed up`);
+  if (r.status === 'failed') toast(`${r.name}: ${r.error}`, true);
+});
+setInterval(() => { if (ui.view?.ready && !dialog.open && !document.activeElement?.matches('[type=number]')) render(); }, 60000); // keeps "5 min ago" honest
+
+onRender(render);
+render();
+refresh();

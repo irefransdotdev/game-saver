@@ -1,0 +1,95 @@
+// Choosing a backup to restore, and confirming before anything is overwritten.
+import { errorMessage } from '../../shared/errors.ts';
+import type { GameView, Move, RestorePreview } from '../../shared/types.ts';
+import { dialog, field, h, options } from '../dom.ts';
+import { REASONS, date, person, plural, size } from '../format.ts';
+import { run, saver, toast } from '../state.ts';
+
+export function openRestore(g: GameView, chosen = g.backups[0].id): void {
+  const info = h('div'), who = h('div');
+  const restoreButton = h('button', { class: 'primary', type: 'button', disabled: true }, 'Restore');
+  let request = 0, target: HTMLSelectElement | null = null, source: HTMLSelectElement | null = null, plan: RestorePreview | null = null;
+
+  const move = (): Move | undefined => (target?.value && source ? { from: Number(source.value), to: Number(target.value) } : undefined);
+  const fail = (e: unknown) => info.replaceChildren(h('p', { class: 'error' }, errorMessage(e)));
+
+  async function pick(id: string): Promise<void> {
+    const mine = ++request;
+    restoreButton.disabled = true;
+    target = source = null;
+    who.replaceChildren();
+    try {
+      const { sources, targets, active } = await saver.call('backupAccounts', g.appid, id);
+      if (mine !== request) return;
+      if (sources.length) {
+        // Someone else's save is almost always meant for the person signed in now.
+        const shared = g.backups.find((b) => b.id === id)?.reason === 'imported';
+        const start = shared && active && !sources.some((s) => s.id === active) ? active : '';
+        source = h('select', { id: 'restore-from', onchange: preview }, options(sources.map((s): [number, string] => [s.id, person(s)]), sources[0].id));
+        target = h('select', { id: 'restore-to', onchange: preview }, options([
+          ['', sources.length === 1 ? `Same account as the backup: ${person(sources[0])}` : 'Same accounts as the backup'],
+          ...targets.filter((a) => sources.length > 1 || a.id !== sources[0].id).map((a): [number, string] => [a.id, person(a) + (a.id === active ? ', signed in now' : '')]),
+        ], start));
+        who.replaceChildren(field('Restore for', target), h('div', { id: 'from-box' }, field('Use the saves of', source)));
+      }
+      await preview();
+    } catch (e) { if (mine === request) fail(e); }
+  }
+
+  async function preview(): Promise<void> {
+    const mine = ++request;
+    restoreButton.disabled = true;
+    const m = move();
+    const box = document.getElementById('from-box');
+    if (box) box.hidden = !m || !source || source.options.length < 2;
+    try {
+      const p = await saver.call('previewRestore', g.appid, select.value, m);
+      if (mine !== request) return;
+      const moving = m && m.from !== m.to;
+      info.replaceChildren(h('ul', {},
+        h('li', {}, `${plural(p.files + p.registry, 'item')} will be restored. ${p.replaces ? `${plural(p.replaces, 'current file')} will be replaced.` : 'No current files will be replaced.'}`),
+        p.replaces > 0 && h('li', {}, 'Your current saves are backed up first, so you can undo this.'),
+        moving && (p.ownerInside
+          ? h('li', { class: 'caution' }, 'The original account is also written inside this save, so the game may refuse to load it.')
+          : h('li', {}, 'Some games only accept saves from the original account. Start the game to check that it loads.')),
+        p.steamCloud && h('li', {}, 'This game uses Steam Cloud. If Steam asks which save to keep, choose the local one.')));
+      plan = p;
+      restoreButton.disabled = false;
+    } catch (e) { if (mine === request) fail(e); }
+  }
+
+  const select = h('select', { id: 'restore-pick', onchange: () => pick(select.value) },
+    options(g.backups.map((b): [string, string] => [b.id, `${date(b.createdAt)}, ${size(b.bytes)}${REASONS[b.reason] ? ` (${REASONS[b.reason]?.toLowerCase()})` : ''}`]), chosen));
+  function restore(): void {
+    const id = select.value, m = move();
+    dialog.close();
+    run(`game-${g.appid}`, 'Restoring', async () => {
+      const r = await saver.call('restore', g.appid, id, m);
+      toast(`${g.name}: ${plural(r.restored, 'item')} restored`);
+    });
+  }
+
+  /** Second step, only when something would be overwritten. */
+  function confirmOverwrite(p: RestorePreview): void {
+    const back = h('button', { type: 'button', onclick: () => { dialog.replaceChildren(...choose); restoreButton.focus(); } }, 'Go back');
+    dialog.replaceChildren(
+      h('h2', { id: 'dialog-title' }, 'Overwrite your current saves?'),
+      h('p', {}, `${plural(p.replaces, 'current save file')} of ${g.name} will be replaced.`),
+      h('dl', { class: 'compare num' },
+        h('dt', {}, 'Your current save'), h('dd', {}, date(p.currentSavedAt)),
+        h('dt', {}, 'The backup'), h('dd', {}, date(p.backupSavedAt))),
+      p.currentSavedAt <= p.backupSavedAt ? '' : h('p', { class: 'caution' }, 'Your current save is newer. You will go back to the older progress.'),
+      h('p', { class: 'dim' }, 'Your current saves are backed up first. To undo this, restore the newest backup.'),
+      h('div', { class: 'actions' }, back, h('button', { class: 'danger', type: 'button', id: 'overwrite', onclick: restore }, 'Overwrite saves')));
+    back.focus(); // pressing Enter by habit must not overwrite anything
+  }
+
+  restoreButton.addEventListener('click', () => (plan?.replaces ? confirmOverwrite(plan) : restore()));
+  const choose = [
+    h('h2', { id: 'dialog-title' }, `Restore ${g.name}`),
+    field('Backup to restore', select), who, info,
+    h('div', { class: 'actions' }, h('button', { type: 'button', onclick: () => dialog.close() }, 'Cancel'), restoreButton)];
+  dialog.replaceChildren(...choose);
+  dialog.showModal();
+  pick(chosen);
+}

@@ -1,0 +1,33 @@
+// What the buttons do.
+import type { Api } from '../shared/api.ts';
+import { errorMessage } from '../shared/errors.ts';
+import type { GameView } from '../shared/types.ts';
+import { plural } from './format.ts';
+import { current, go, measureCache, refresh, run, saver, toast } from './state.ts';
+
+export const call = <K extends keyof Api>(name: K, ...args: Parameters<Api[K]>) => saver.call(name, ...args).catch((e) => toast(errorMessage(e), true));
+export const backup = (g: GameView) => run(`game-${g.appid}`, 'Backing up', async () => {
+  const r = await saver.call('backup', g.appid);
+  toast(r.status === 'created' ? `${g.name}: ${plural(r.files, 'file')} backed up` : r.status === 'unchanged' ? `${g.name} is already backed up` : `No saves found for ${g.name}`);
+});
+export const backupAll = () => run('all', 'Backing up', async () => {
+  const r = await saver.call('backupAll');
+  toast(`${r.created} backed up, ${r.unchanged} already up to date`);
+  for (const f of r.failed) toast(`${f.name}: ${f.error}`, true);
+});
+export const addFolder = (g: GameView) => run(`game-${g.appid}`, 'Adding', async () => { if (await saver.call('addFolder', g.appid)) toast('Save folder added'); });
+/** Opens the save folder. A game with several shows its page, where each one is listed. */
+export const viewLocation = (g: GameView) => (g.folders.length === 1 ? call('openSaveFolder', g.appid, 0) : go('game', g.appid));
+export const importSave = () => run('import', 'Importing', async () => {
+  const r = await saver.call('importShare');
+  if (!r) return;
+  await refresh();
+  go('game', r.appid);
+  toast(`${r.name}: shared save added. Choose Restore to use it.`);
+});
+export const clearCache = () => run('cache', 'Clearing', async () => {
+  await saver.call('clearCache');
+  await refresh();
+  toast(current().warnings.length ? 'Cache cleared. The save list could not be downloaded again, so the old copy was kept.' : 'Cache cleared');
+  await measureCache();
+});
