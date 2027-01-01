@@ -57,7 +57,7 @@ export function buttons(g: GameView, inPage = false): HTMLElement {
   const locked = busy !== null;
   const done = locked ? null : finishedAgo(g.appid);
   const restore = g.backups.length > 0 && h('button', { class: 'do-restore outline', 'data-key': `restore-${g.appid}`, 'aria-label': `Restore ${g.name}`, disabled: locked || g.running, title: g.running && 'Close the game first', onclick: () => openRestore(g) }, icon('restore'), 'Restore');
-  const save = hasSaves(g) && h('button', { class: `do-backup ${inPage ? 'primary' : needsBackup(g) ? 'wanted' : ''} ${locked ? 'working' : done !== null ? 'done' : ''}`, 'data-key': `backup-${g.appid}`, 'aria-label': `Back up ${g.name}`, disabled: locked || done !== null, onclick: () => backup(g) }, locked ? spinner() : done !== null ? startedAgo(icon('ok'), done) : icon('save'), busy ?? (done !== null ? 'Done' : 'Back up'));
+  const save = hasSaves(g) && h('button', { class: `do-backup ${inPage ? 'primary' : needsBackup(g) ? 'wanted' : ''} ${done !== null ? 'done' : ''}`, 'data-key': `backup-${g.appid}`, 'aria-label': `Back up ${g.name}`, disabled: locked || done !== null, onclick: () => backup(g) }, locked ? spinner() : done !== null ? startedAgo(icon('ok'), done) : icon('save'), busy ?? (done !== null ? 'Done' : 'Back up'));
   const view = !inPage && g.folders.length > 0 && h('button', { class: 'do-view quiet', 'data-key': `view-${g.appid}`, 'aria-label': `View save location of ${g.name}`, title: ['View location', ...g.folders.map((f) => f.path)].join('\n'), onclick: () => viewLocation(g) }, icon('folder'));
   return h('div', { class: inPage ? 'actions' : 'actions columns' }, restore, save, view);
 }

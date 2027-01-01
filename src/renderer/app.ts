@@ -6,7 +6,7 @@ import { renderStatus } from './components/status-bar.ts';
 import { $, dialog, h } from './dom.ts';
 import { unfinished } from './format.ts';
 import { gamePage } from './pages/game.ts';
-import { listPage, updateRow } from './pages/list.ts';
+import { listPage, updateBatch, updateRow } from './pages/list.ts';
 import { settingsPage } from './pages/settings.ts';
 import { go, onRender, refresh, saver, startError, toast, ui } from './state.ts';
 import type { Page } from './state.ts';
@@ -44,6 +44,7 @@ saver.on('progress', (p) => {
   ui.progress = unfinished(p);
   if (!ui.view?.ready) { if (!startError()) render(); return; }
   renderStatus();
+  updateBatch();
   if (p.action === 'scan' || p.appid === undefined || updateRow(p.appid)) return;
   clearTimeout(pendingRow); // the next game has started
   pendingRow = setTimeout(render, 60);

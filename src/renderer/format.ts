@@ -43,5 +43,9 @@ export function progressText(p: Progress): string {
   if (p.action === 'scan' && ui.view?.ready && ui.view.refreshing) return 'Checking for changes';
   if (p.action === 'scan') return p.total ? `${SCAN_STEPS[p.step]}, ${p.done + 1} of ${p.total}` : SCAN_STEPS[p.step];
   const verb = { backup: 'Backing up', restore: 'Restoring', move: 'Moving' }[p.action];
-  return p.count ? `${verb} ${(p.index ?? 0) + 1} of ${p.count}: ${p.name}` : `${verb} ${p.name}`;
+  const onButton = ui.page !== 'settings' && ui.page !== 'game'; // the list shows the count on its main button
+  return p.count && !onButton ? `${batchText(p)}: ${p.name}` : `${verb} ${p.name}`;
 }
+
+/** How far backing up every game is. null while no game has started. */
+export const batchText = (p: Progress | null) => (p && p.action !== 'scan' && p.count ? `Backing up ${(p.index ?? 0) + 1} of ${p.count}` : null);

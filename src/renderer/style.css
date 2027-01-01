@@ -52,6 +52,7 @@ main:focus { outline: none; }
 .bar input { flex: 1; min-width: 0; max-width: 360px; }
 .bar .push { margin-left: auto; }
 /* The same width for every text, so the row stays still. */
+.bar .all { min-width: 164px; }
 .bar .scan { min-width: 112px; }
 input[type=search], input[type=number] { background: var(--side); border: 1px solid var(--line); border-radius: 6px; padding: 7px 10px; }
 input::placeholder { color: var(--dim); opacity: 1; }
@@ -64,7 +65,6 @@ input::placeholder { color: var(--dim); opacity: 1; }
 .game.active { position: relative; overflow: hidden; background: var(--panel); }
 .game .fill { position: absolute; inset: auto 0 0; height: 2px; background: var(--accent); transform-origin: 0 50%; transition: scale .12s linear; }
 .game.finished { animation: finished 1.6s ease-out both; }
-button.working:disabled { opacity: .85; }
 button.done { background: none; border-color: transparent; color: var(--ok); font-weight: 600; }
 button.done:disabled { opacity: 1; }
 .finished .done .icon { animation: pop .35s ease-out; }
