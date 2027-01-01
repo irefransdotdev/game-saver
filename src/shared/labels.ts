@@ -8,5 +8,5 @@ export const needsBackup = (g: HasStatus) => g.status === 'never' || g.status ==
 export function backupAllLabel(games: HasStatus[]): { count: number; text: string } {
   const count = games.filter(needsBackup).length;
   if (count) return { count, text: `Back up ${count.toLocaleString()} ${count === 1 ? 'game' : 'games'}` };
-  return { count, text: games.some((g) => g.status === 'ok') ? 'All backed up' : 'No saves to back up' };
+  return { count, text: games.some((g) => g.status === 'ok') ? 'Saves up to date' : 'No saves to back up' };
 }

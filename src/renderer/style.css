@@ -66,7 +66,8 @@ input::placeholder { color: var(--dim); opacity: 1; }
 .game .fill { position: absolute; inset: auto 0 0; height: 2px; background: var(--accent); transform-origin: 0 50%; transition: scale .12s linear; }
 .game.finished { animation: finished 1.6s ease-out both; }
 button.done { background: none; border-color: transparent; color: var(--ok); font-weight: 600; }
-button.done:disabled { opacity: 1; }
+button.good { background: #163322; border-color: #2b6b45; color: #a6e8b8; font-weight: 600; }
+button:is(.done, .good):disabled { opacity: 1; }
 .finished .done .icon { animation: pop .35s ease-out; }
 .spin { animation: spin .9s linear infinite; }
 @keyframes spin { to { rotate: 1turn; } }

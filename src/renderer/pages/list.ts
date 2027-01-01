@@ -48,13 +48,14 @@ export function listPage(): Children {
     uninstalled: ['No uninstalled games', 'Games you uninstall stay here while they still have saves or backups.'],
   }[page];
   const all = backupAllLabel(current().games);
+  const upToDate = !ui.busy.has('all') && !all.count && current().games.some((g) => g.status === 'ok'); // good news, so not a greyed-out button
   const occupied = current().games.some((g) => ui.busy.has(`game-${g.appid}`) || working(g.appid) !== null); // one game at a time, also for automatic backups
   return [
     h('div', { class: 'bar' },
       h('input', { type: 'search', placeholder: 'Search games', 'aria-label': `Search ${title}`, 'data-key': 'search', value: ui.query, oninput: (e) => { ui.query = inputOf(e).value; render(); } }),
       h('button', { class: 'push', 'data-key': 'import', disabled: ui.busy.has('import'), onclick: importSave }, icon('import'), ui.busy.get('import') ?? 'Import save'),
       h('button', { class: 'scan', 'data-key': 'rescan', disabled: ui.busy.has('scan'), onclick: () => run('scan', 'Scanning', () => saver.call('rescan')) }, ui.busy.has('scan') ? spinner('rescan') : icon('rescan'), ui.busy.get('scan') ?? 'Rescan'),
-      h('button', { class: 'all primary', 'data-key': 'all', disabled: ui.busy.has('all') || occupied || !all.count, onclick: backupAll }, icon(ui.busy.has('all') || all.count ? 'save' : 'ok'), h('span', { class: 'num' }, ui.busy.has('all') ? batchText(ui.progress) ?? ui.busy.get('all') : all.text))),
+      h('button', { class: `all ${upToDate ? 'good' : 'primary'}`, 'data-key': 'all', disabled: ui.busy.has('all') || occupied || !all.count, onclick: backupAll }, icon(ui.busy.has('all') || all.count ? 'save' : 'ok'), h('span', { class: 'num' }, ui.busy.has('all') ? batchText(ui.progress) ?? ui.busy.get('all') : all.text))),
     current().warnings.map((w) => h('p', { class: 'warning' }, w)),
     shown.length ? h('ul', { class: 'games', 'aria-label': title }, shown.map(gameRow)) : h('div', { class: 'empty' }, h('h2', {}, empty[0]), h('p', {}, empty[1])),
   ];
