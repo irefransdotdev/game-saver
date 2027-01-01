@@ -2,6 +2,8 @@
 
 A Windows desktop app that finds your Steam games' saves, backs them up to a local drive, and restores them. A local version of Steam Cloud.
 
+![Backing up every game, an automatic backup after closing one, and restoring a save](docs/demo.gif)
+
 ## Download
 
 Get `Game-Saver-Setup-<version>.exe` from the [latest release](https://github.com/irefransdotdev/game-saver/releases/latest) and run it. You need 64-bit Windows 10 or 11 and Steam; nothing else has to be installed.
