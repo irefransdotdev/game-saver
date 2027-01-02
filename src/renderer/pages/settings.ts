@@ -36,9 +36,21 @@ function checkRow(): HTMLElement {
       busy && spinner(), h('span', { class: 'num' }, running ? checkingText(running.done, running.total) : busy ? 'Checking' : last ? 'Check again' : 'Check now')));
 }
 
+/** Chosen but not saved yet, which can take until a running backup is done. The page already shows it. */
+let unsaved: Partial<Settings> = {};
+/** A choice made while an earlier one is being saved is saved right after it. */
+function update(patch: Partial<Settings>): void {
+  unsaved = { ...unsaved, ...patch };
+  void run('settings', '', async () => {
+    try {
+      for (let sent: Partial<Settings> | null = null; sent !== unsaved;) { sent = unsaved; await saver.call('updateSettings', sent); }
+    } finally { unsaved = {}; }
+  });
+}
+
 export function settingsPage(): Children {
-  const { settings: s, database: d, update: u, version } = current();
-  const update = (patch: Partial<Settings>) => run('settings', '', () => saver.call('updateSettings', patch));
+  const { settings, database: d, update: u, version } = current();
+  const s = { ...settings, ...unsaved };
   const row = (id: string | null, title: string, help: string | Child[], control: HTMLElement) => h('div', { class: 'setting' }, h('div', {}, id ? h('label', { for: id }, title) : h('strong', {}, title), h('div', { class: 'dim' }, help)), control);
   const check = (id: string, key: 'autoBackup' | 'startWithWindows') => h('input', { type: 'checkbox', id, 'data-key': id, checked: s[key], onchange: (e) => update({ [key]: inputOf(e).checked }) });
   return [
