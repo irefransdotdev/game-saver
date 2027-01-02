@@ -61,14 +61,17 @@ test('same PC: one account\'s save restored for another, which is backed up firs
 
 test('two PCs: shared file carries one account only, and lands under the friend\'s account', async (t) => {
   const me = await pc(t, [A, 777]), friend = await pc(t, [B]);
-  await put(path.join(me.docs, wide(A), 'ünï 存档.sav'), Buffer.alloc(200000, 5)); await put(path.join(me.docs, wide(A), 'empty'), '');
+  await put(path.join(me.docs, wide(A), 'ünï 存档.sav'), Buffer.alloc(200000, 5), new Date(1798777123456)); await put(path.join(me.docs, wide(A), 'empty'), '');
   await put(path.join(me.docs, wide(777), 'private.sav'), 'not yours'); await put(path.join(me.env.documents, 'Hex', hex(A), 'h'), wide(A));
   await me.engine.init(); await me.engine.backup(500);
   const [snap] = await me.snaps();
   const file = path.join(me.dir, 'x.gamesave');
   await assert.rejects(me.engine.share(500, snap.id, undefined, file), /whose saves/);
   await me.engine.share(500, snap.id, A, file);
-  assert.ok(!gunzipSync(await fs.readFile(file)).includes('private')); assert.ok(!gunzipSync(await fs.readFile(file)).includes('777'));
+  const sent = gunzipSync(await fs.readFile(file)), start = MAGIC.length + 4;
+  const header = JSON.parse(sent.toString('utf8', start, start + sent.readUInt32LE(MAGIC.length)));
+  assert.ok(!sent.includes('private')); assert.deepEqual(header.accounts, [A]);
+  for (const f of header.files) assert.ok(!f.rel.includes('777') && !f.rel.includes(wide(777)) && !f.rel.includes(hex(777)), f.rel); // names only: a date may hold 777 by chance
 
   await friend.engine.init();
   const got = await friend.engine.importFile(file);
