@@ -69,7 +69,7 @@ input::placeholder { color: var(--dim); opacity: 1; }
 .warning.ask button.quiet { background: var(--raised); border-color: #3a4656; color: var(--text); font-weight: 400; }
 .warning.ask button.quiet:hover:not(:disabled) { background: #2e3846; }
 button.link + .warning { margin-top: 12px; }
-h1 + .warning { margin-top: 12px; max-width: 760px; }
+h1 + .warning { margin-top: 12px; }
 .bad, .why, .amount.bad, button.link.soft.bad { color: var(--bad); }
 
 .games { list-style: none; margin: 0 -10px; padding: 0; display: grid; gap: 6px; } /* pictures line up with the search box */
@@ -135,9 +135,10 @@ section > header + .rows { border-top: 0; }
 .empty h2 { color: var(--text); margin-bottom: 6px; }
 .empty button { margin-top: 16px; }
 
-.setting { display: flex; flex-wrap: wrap; gap: 8px 24px; align-items: center; justify-content: space-between; padding: 16px 4px; border-bottom: 1px solid var(--line); max-width: 760px; }
+.setting { display: flex; flex-wrap: wrap; gap: 8px 24px; align-items: center; justify-content: space-between; padding: 16px 4px; border-bottom: 1px solid var(--line); }
 .part { margin-top: 32px; padding-inline: 4px; }
 .setting > div:first-child { flex: 1 1 300px; min-width: 0; }
+.setting > div:first-child > .dim { max-width: 720px; } /* long lines are hard to read */
 .setting label { font-weight: 600; }
 .setting input[type=checkbox] { width: 20px; height: 20px; accent-color: var(--accent); }
 .setting input[type=number] { width: 84px; }
