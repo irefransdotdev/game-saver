@@ -134,6 +134,8 @@ export interface GameStatus {
   status: 'none' | 'ok' | 'changed' | 'never';
   steamCloud: boolean;
   backups: BackupInfo[];
+  /** The saves were gone when the game last closed, although there is a backup. */
+  missing: boolean;
 }
 
 export interface GameView extends GameStatus, GameRef {

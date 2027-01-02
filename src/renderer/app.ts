@@ -8,8 +8,7 @@ import { unfinished } from './format.ts';
 import { gamePage } from './pages/game.ts';
 import { listPage, updateBatch, updateRow } from './pages/list.ts';
 import { settingsPage, updateCheck } from './pages/settings.ts';
-import { go, onRender, refresh, saver, startError, toast, ui } from './state.ts';
-import type { Page } from './state.ts';
+import { go, onRender, pageNamed, refresh, saver, startError, toast, ui } from './state.ts';
 
 function render(): void {
   // Rebuilding the page must not steal keyboard focus or the text cursor.
@@ -55,7 +54,11 @@ saver.on('update', (u) => {
   ui.view.update = u;
   if (ui.page === 'settings' && !document.activeElement?.matches('[type=number]')) render(); else renderStatus();
 });
-saver.on('go', (page) => { if (ui.view?.ready && !dialog.open) go(page as Page); else ui.page = page as Page; });
+saver.on('go', (name) => {
+  const { page, appid } = pageNamed(name);
+  if (ui.view?.ready && !dialog.open) go(page, appid); else Object.assign(ui, { page, appid });
+});
+saver.on('saves-missing', ({ name }) => toast(`${name}: saves are missing`, true));
 saver.on('auto-backup', (r) => {
   if (r.status === 'failed') { ui.progress = null; refresh(); }
   if (r.status === 'created') toast(`${r.name}: saves backed up`);

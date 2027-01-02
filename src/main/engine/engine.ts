@@ -17,7 +17,7 @@ import type { ManifestOptions } from '../data/manifest.ts';
 import type { SettleOptions } from './watcher.ts';
 import type { Account, Action, AutoBackupResult, BackupAccounts, BackupAllResult, BackupResult, CheckResult, CheckState, CopyProgress, Drive, Env, Game, GameRef, GameStatus, LibraryView, LocatedSaves, LocationPlan, LocationResult, Manifest, Move, OnProgress, Progress, Reason, RestorePreview, ScanStep, Settings, Snapshot, Stored, SystemAccess } from '../../shared/types.ts';
 import { errorCode, errorMessage } from '../../shared/errors.ts';
-import { needsBackup } from '../../shared/labels.ts';
+import { latestBackup, needsBackup } from '../../shared/labels.ts';
 
 const win = path.win32;
 export const DEFAULTS: Settings = { backupDir: 'E:\\GameSaves', keep: 10, autoBackup: true, startWithWindows: false, customFolders: {} };
@@ -38,6 +38,7 @@ interface EngineEvents {
   activity: [];
   progress: [Progress];
   'auto-backup': [AutoBackupResult];
+  'saves-missing': [{ appid: number; name: string }];
 }
 /** What is known about one game since the last check. */
 export interface GameState extends GameStatus { game: Game }
@@ -60,6 +61,8 @@ export class Engine extends EventEmitter<EngineEvents> {
   readonly settle: SettleOptions;
   readonly watcher: GameWatcher;
   games = new Map<number, GameState>();
+  /** Games that closed with their saves gone, until saves are seen again. Kept apart because every check rebuilds the state. */
+  #missing = new Set<number>();
   warnings: string[] = [];
   /** What is being worked on right now. */
   activity: { action: Action; name: string } | null = null;
@@ -173,6 +176,7 @@ export class Engine extends EventEmitter<EngineEvents> {
     let snaps: Snapshot[] = [];
     try { snaps = await listSnapshots(this.settings.backupDir, game); } catch { /* drive missing */ }
     const has = located.files.some((f) => f.size > 0) || located.registry.length > 0;
+    if (has) this.#missing.delete(game.appid);
     // Any snapshot counts: after restoring an older one, the saves match that one and not the newest.
     let alike = snaps.filter((s) => !s.damaged && looksUnchanged(located.files, s) && located.registry.length === s.registry.length);
     if (alike.length && located.registry.length) {
@@ -185,6 +189,7 @@ export class Engine extends EventEmitter<EngineEvents> {
       folders: located.folders,
       status: !has ? 'none' : alike.length ? 'ok' : snaps.some((s) => s.reason !== 'imported') ? 'changed' : 'never',
       steamCloud: Boolean(this.appinfo.get(game.appid)?.ufs?.quota),
+      missing: this.#missing.has(game.appid),
       backups: snaps.map((s) => ({ id: s.id, createdAt: s.createdAt, reason: s.reason, pinned: s.pinned, bytes: s.totalBytes, files: s.files.length + s.registry.length, originalCreatedAt: s.originalCreatedAt, damaged: s.damaged === true })),
     };
   }
@@ -312,9 +317,28 @@ export class Engine extends EventEmitter<EngineEvents> {
       game = this.games.get(id)?.game;
     }
     if (!game) return;
-    if (!this.settings.autoBackup) { await this.#recheck(game).catch(() => {}); return; }
-    try { this.emit('auto-backup', { name: game.name, ...(await this.backup(game.appid, 'auto')) }); }
-    catch (e) { this.emit('auto-backup', { name: game.name, status: 'failed', error: errorMessage(e) }); }
+    if (!this.settings.autoBackup) await this.#recheck(game).catch(() => {});
+    else {
+      try { this.emit('auto-backup', { name: game.name, ...(await this.backup(game.appid, 'auto')) }); }
+      catch (e) { this.emit('auto-backup', { name: game.name, status: 'failed', error: errorMessage(e) }); }
+    }
+    await this.#checkMissing(game).catch(() => {});
+  }
+
+  /**
+   * Warns when a game closes with nothing left on this PC although it has a backup of its own. Only asked on close:
+   * uninstalled games normally have no saves. An unreachable backup drive shows no backups, so nothing is guessed.
+   */
+  #checkMissing(game: Game): Promise<void> {
+    return this.#locked(async () => {
+      if (!this.games.has(game.appid)) return;
+      const state = await this.#inspect(game);
+      if (state.status !== 'none' || !latestBackup(state.backups)) return;
+      this.#missing.add(game.appid);
+      this.games.set(game.appid, { ...state, missing: true });
+      this.emit('changed');
+      this.emit('saves-missing', { appid: game.appid, name: game.name });
+    });
   }
 
   // --- restore ---

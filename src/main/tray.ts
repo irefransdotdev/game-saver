@@ -10,11 +10,13 @@ import { state } from './state.ts';
 import { hasWindow, openWindow, send, showWindow, windowEvents } from './window.ts';
 
 let tray: Tray | undefined, trayState = '';
+/** Where a click on the notification now showing leads. */
+let clickPage: string | undefined;
 
 export function createTray(): void {
   tray = new Tray(resource('tray-busy.ico'));
   tray.on('click', showWindow);
-  tray.on('balloon-click', showWindow);
+  tray.on('balloon-click', () => openWindow(clickPage));
   updateTray();
   windowEvents.on('opened', () => { if (state.lastError) { state.lastError = null; updateTray(); } }); // seen
   windowEvents.on('closed', () => {
@@ -103,6 +105,8 @@ async function checkFromTray(): Promise<void> {
 
 export const notifyUpdate = (version: string | null) => notify(`Game Saver ${version} is available`, 'Click to open Game Saver, then choose Update.');
 
-export function notify(title: string, content: string, iconType: 'info' | 'error' = 'info'): void {
+/** page: optional, opened when this notification is clicked. */
+export function notify(title: string, content: string, iconType: 'info' | 'error' = 'info', page?: string): void {
+  clickPage = page; // an older notification's page must not outlive it
   tray?.displayBalloon({ title, content: content.slice(0, 250), iconType });
 }

@@ -22,7 +22,12 @@ export interface Ui {
   /** When games were last seen to get a new backup, by app ID, for the short "Done". */
   finished: Map<number, number>;
 }
-export const ui: Ui = { view: null, page: location.hash === '#settings' ? 'settings' : 'all', appid: null, query: '', busy: new Map(), progress: null, finished: new Map() };
+/** A page the app asked for by name, e.g. 'settings' or 'game-500'. */
+export function pageNamed(name: string): { page: Page; appid: number | null } {
+  const game = /^game-(\d+)$/.exec(name);
+  return game ? { page: 'game', appid: Number(game[1]) } : { page: (name || 'all') as Page, appid: null };
+}
+export const ui: Ui = { view: null, ...pageNamed(location.hash.slice(1)), query: '', busy: new Map(), progress: null, finished: new Map() };
 
 /** The list being shown. Only for code that runs once there is one. */
 export function current(): ReadyView {

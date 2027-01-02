@@ -56,8 +56,9 @@ export interface Messages {
   progress: Progress;
   'auto-backup': AutoBackupResult;
   update: UpdateState;
-  /** Show a page, e.g. 'settings'. */
+  /** Show a page, e.g. 'settings' or 'game-500'. */
   go: string;
+  'saves-missing': { appid: number; name: string };
 }
 
 export interface Saver {

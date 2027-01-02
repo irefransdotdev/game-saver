@@ -25,6 +25,10 @@ export function createEngine(): void {
   state.engine.on('running', () => { send('changed'); updateTray(); });
   state.engine.on('activity', updateTray);
   state.engine.on('progress', (p) => { state.progress = p; send('progress', p); });
+  state.engine.on('saves-missing', (g) => {
+    send('saves-missing', g);
+    notify('Saves are missing', `${g.name} has no saves on this PC any more. Click to restore your last backup.`, 'error', `game-${g.appid}`);
+  });
   state.engine.on('auto-backup', (r) => {
     send('auto-backup', r);
     if (r.status === 'created') notify('Saves backed up', `${r.name}: ${r.files} ${r.files === 1 ? 'file' : 'files'}`);

@@ -17,8 +17,11 @@ export function gamePage(): Children {
   const hero = h('img', { src: `art://game/${g.appid}/hero`, alt: '' });
   const heroBox = h('div', { class: 'hero' }, hero);
   hero.addEventListener('error', () => heroBox.remove());
+  const latest = latestBackup(g.backups);
   return [
     h('button', { class: 'link', 'data-key': 'back', onclick: () => go('all') }, icon('back'), 'All games'),
+    g.missing && latest && warning('The saves of this game were gone when you last closed it. If you did not delete them yourself, restore your last backup.',
+      h('button', { 'data-key': 'missing', disabled: locked || g.running, onclick: () => openRestore(g, latest.id) }, icon('restore'), 'Restore last backup')),
     newestDamaged(g) && needsBackup(g) && warning('Your newest backup is damaged. Your saves are still on this PC, so make a fresh backup now.',
       h('button', { 'data-key': 'fresh', disabled: locked || working(g.appid) !== null, onclick: () => backup(g) }, icon('save'), 'Back up now')),
     heroBox,
