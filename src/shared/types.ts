@@ -82,7 +82,8 @@ export type OnProgress = (count: { done: number; total: number }) => void;
 export type Action = 'backup' | 'restore' | 'move' | 'check';
 export type ScanStep = 'library' | 'check' | 'download' | 'prepare' | 'games' | 'end';
 export interface ScanProgress extends Count { action: 'scan'; step: ScanStep }
-export interface CopyProgress extends Count { action: Action; appid?: number; name?: string; index?: number; count?: number }
+/** only: a check of just this game. */
+export interface CopyProgress extends Count { action: Action; appid?: number; name?: string; index?: number; count?: number; only?: boolean }
 export type Progress = ScanProgress | CopyProgress;
 
 export interface RegistryAccess {

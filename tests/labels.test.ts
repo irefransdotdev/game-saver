@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { backupAllLabel, backupToRestore, latestBackup } from '../src/shared/labels.ts';
+import { backupAllLabel, backupToRestore, checkedText, latestBackup } from '../src/shared/labels.ts';
 import type { BackupInfo, GameStatus } from '../src/shared/types.ts';
 
 const label = (...all: GameStatus['status'][]) => backupAllLabel(all.map((status) => ({ status })));
@@ -27,4 +27,13 @@ test('labels: a backup is offered when an installed game has no saves, or when t
   for (const quiet of [{ installed: false }, { running: true }, { status: 'ok' as const }, { backups: [] }, { backups: [{ ...own, damaged: true }] }, { backups: [{ ...own, reason: 'imported' as const }] }]) {
     assert.equal(backupToRestore({ ...game, ...quiet }), null);
   }
+});
+
+test('labels: checking a game again says whether it is fixed', () => {
+  const text = (checked: number, bad: number, before: number, unreadable = 0) => checkedText('A', { checked, unreadable, damaged: Array.from({ length: bad }, (_, i) => ({ appid: 1, name: 'A', id: String(i), createdAt: 1 })) }, before);
+  assert.equal(text(3, 0, 1), 'All 3 backups of A are fine');
+  assert.equal(text(1, 0, 1), 'The backup of A is fine');
+  assert.equal(text(3, 1, 1), '1 backup of A is still damaged');
+  assert.equal(text(3, 2, 1), '2 backups of A are damaged');
+  assert.equal(text(2, 0, 1, 1), '1 backup of A could not be checked');
 });

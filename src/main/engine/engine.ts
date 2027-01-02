@@ -562,16 +562,30 @@ export class Engine extends EventEmitter<EngineEvents> {
     }));
   }
 
+  /** The same for one game, to see whether a file that was put back is the right one. */
+  async checkGame(appid: number): Promise<CheckResult> {
+    const { game } = this.#state(appid);
+    try {
+      const result = await this.#check(game);
+      const { last } = this.checkState; // Settings must not contradict the game's page
+      if (last && !result.unreadable) last.damaged = [...last.damaged.filter((b) => b.appid !== appid), ...result.damaged];
+      return result;
+    } finally {
+      this.emit('progress', { action: 'check', appid, name: game.name, only: true, done: 0, total: 0 });
+      this.emit('changed');
+    }
+  }
+
   /** Ends a running check after the backup it is reading. */
   stopCheck(): void { this.#checkStopped = true; }
 
   /** The queue is taken for one backup at a time, so a backup after closing a game does not wait for all the reading. */
-  async #check(): Promise<CheckResult> {
+  async #check(only?: GameRef): Promise<CheckResult> {
     const { backupDir } = this.settings;
     const all = await this.#locked(async () => {
       await this.#assertReachable();
       const found: Snapshot[] = [];
-      for (const game of await listBackedUpGames(backupDir)) found.push(...await listSnapshots(backupDir, game));
+      for (const game of only ? [only] : await listBackedUpGames(backupDir)) found.push(...await listSnapshots(backupDir, game));
       return found;
     });
     const result: CheckResult = { checked: 0, damaged: [], unreadable: 0 };
@@ -579,15 +593,17 @@ export class Engine extends EventEmitter<EngineEvents> {
       if (this.#checkStopped) return result;
       if (this.settings.backupDir !== backupDir) throw new Error('The backup location changed, so the check stopped. Check again.');
       const name = this.games.get(appid)?.game.name ?? saved;
-      this.checkState.running = { done, total: all.length };
-      if (!done) this.emit('changed');
-      this.emit('progress', { action: 'check', appid, name, done, total: all.length });
+      if (!only) {
+        this.checkState.running = { done, total: all.length };
+        if (!done) this.emit('changed');
+      }
+      this.emit('progress', { action: 'check', appid, name, only: Boolean(only), done, total: all.length });
       const outcome = await this.#working('check', name, () => this.#checkOne(backupDir, { appid, name: saved }, id, dir));
       if (outcome === 'unreadable') result.unreadable++;
       else if (outcome !== 'gone') result.checked++;
       if (outcome === 'damaged') result.damaged.push({ appid, name, id, createdAt });
     }
-    this.checkState.last = { ...result, at: Date.now() };
+    if (!only) this.checkState.last = { ...result, at: Date.now() };
     return result;
   }
 

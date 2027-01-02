@@ -31,6 +31,7 @@ export interface Api {
   pin(appid: number, id: string, pinned: boolean): void;
   /** Reads every backup again and marks the damaged ones. */
   checkBackups(): CheckResult;
+  checkGame(appid: number): CheckResult;
   updateSettings(patch: Partial<Settings>): void;
   /** Moves backups to the Trash. All or none are accepted: the latest and pinned ones are refused. */
   deleteBackups(appid: number, ids: string[]): { deleted: number };

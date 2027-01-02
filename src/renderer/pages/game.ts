@@ -1,5 +1,5 @@
 import { totalSize } from '../../shared/cleanup.ts';
-import { backupToRestore, latestBackup, needsBackup, onlyDamagedLeft, problemText, usableFiles } from '../../shared/labels.ts';
+import { backupToRestore, checkedText, latestBackup, needsBackup, onlyDamagedLeft, problemText, usableFiles } from '../../shared/labels.ts';
 import { awayWarning } from '../components/away.ts';
 import { addFolder, backup, call, viewBackups } from '../actions.ts';
 import { buttons, newestDamaged, summary, uninstalledTag, working } from '../components/game.ts';
@@ -7,11 +7,22 @@ import { deleteDamaged } from '../dialogs/cleanup.ts';
 import { openRestore } from '../dialogs/restore.ts';
 import { openShare } from '../dialogs/share.ts';
 import { warning } from '../components/warning.ts';
-import { h, icon } from '../dom.ts';
+import { h, icon, spinner } from '../dom.ts';
 import type { Children } from '../dom.ts';
-import { REASONS, date, hasSaves, plural, size } from '../format.ts';
+import type { GameView } from '../../shared/types.ts';
+import { REASONS, checkingText, date, hasSaves, plural, size } from '../format.ts';
 import { listPage } from './list.ts';
-import { current, go, run, saver, ui } from '../state.ts';
+import { current, go, run, saver, toast, ui } from '../state.ts';
+
+/** Reads only this game's backups, for after a file was put back. damaged: how many are marked now. */
+function checkAgain(g: GameView, damaged: number): HTMLElement {
+  const key = `check-${g.appid}`, busy = ui.busy.has(key), p = ui.progress, all = Boolean(current().check?.running);
+  const counted = p?.action === 'check' && p.only && p.appid === g.appid && p.total;
+  return h('button', { 'data-key': key, disabled: busy || all, title: all ? 'All backups are being checked right now' : 'Reads the backups of this game again', onclick: () => run(key, 'Checking', async () => {
+    const result = await saver.call('checkGame', g.appid);
+    toast(checkedText(g.name, result, damaged), !result.damaged.length && result.unreadable > 0);
+  }) }, busy ? spinner() : icon('rescan'), h('span', { class: 'num' }, busy ? counted ? checkingText(p.done, counted) : 'Checking' : 'Check again'));
+}
 
 export function gamePage(): Children {
   const g = current().games.find((x) => x.appid === ui.appid);
@@ -49,7 +60,7 @@ export function gamePage(): Children {
         h('div', {}, h('div', { class: 'path' }, f), h('div', { class: 'dim' }, 'Added by you')),
         h('button', { class: 'link', 'aria-label': `Stop using ${f}`, 'data-key': `rm-${f}`, disabled: locked, onclick: () => run(`game-${g.appid}`, 'Updating', () => saver.call('removeFolder', g.appid, f)) }, 'Stop using'))))),
     h('section', { id: 'backups' },
-      h('header', {}, h('h2', {}, 'Backups', g.backups.length > 0 && h('span', { class: 'amount num' }, `${size(totalSize(g.backups))} in ${plural(g.backups.length, 'backup')}`), damaged > 0 && h('span', { class: 'amount num bad' }, `${damaged} damaged`))),
+      h('header', {}, h('h2', {}, 'Backups', g.backups.length > 0 && h('span', { class: 'amount num' }, `${size(totalSize(g.backups))} in ${plural(g.backups.length, 'backup')}`), damaged > 0 && h('span', { class: 'amount num bad' }, `${damaged} damaged`)), (damaged > 0 || ui.busy.has(`check-${g.appid}`)) && checkAgain(g, damaged)),
       g.backups.length
         ? h('ul', { class: 'rows' }, g.backups.map((b) => h('li', {},
           h('div', { class: 'num' }, h('span', {}, date(b.createdAt)), b === latestBackup(g.backups) && h('span', { class: 'tag latest' }, 'Latest'), REASONS[b.reason] && h('span', { class: 'tag' }, REASONS[b.reason]), b.pinned && h('span', { class: 'tag' }, 'Pinned'), b.damaged && h('span', { class: 'tag bad' }, 'Damaged'),

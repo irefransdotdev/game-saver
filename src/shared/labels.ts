@@ -1,6 +1,6 @@
 // Words the window and the tray menu both use.
 import { listNames } from './catch-up.ts';
-import type { BackupInfo, GameStatus, GameView, Problem } from './types.ts';
+import type { BackupInfo, CheckResult, GameStatus, GameView, Problem } from './types.ts';
 
 type HasStatus = Pick<GameStatus, 'status'>;
 export const needsBackup = (g: HasStatus) => g.status === 'never' || g.status === 'changed';
@@ -28,6 +28,15 @@ export function problemText({ problem: p, files }: Pick<BackupInfo, 'problem' | 
   const kinds = [p.missing && 'missing', p.incomplete && 'incomplete', p.changed && 'changed'].filter((k) => typeof k === 'string');
   const what = kinds.length > 1 ? `${one ? 'is' : 'are'} ${kinds.slice(0, -1).join(', ')} or ${kinds.at(-1)}` : kinds[0] === 'changed' ? `${one ? 'has' : 'have'} changed` : `${one ? 'is' : 'are'} ${kinds[0]}`;
   return `${files === 1 ? 'Its only file' : `${n.toLocaleString()} of ${files.toLocaleString()} files`} ${what}: ${listNames(p.names, n)}`;
+}
+
+/** What checking one game's backups again found. before: how many were marked as damaged. */
+export function checkedText(name: string, { checked, damaged, unreadable }: CheckResult, before: number): string {
+  const some = (n: number) => `${n.toLocaleString()} ${n === 1 ? 'backup' : 'backups'} of ${name}`;
+  const bad = damaged.length;
+  if (bad) return `${some(bad)} ${bad === 1 ? 'is' : 'are'} ${bad > before ? '' : 'still '}damaged`;
+  if (unreadable) return `${some(unreadable)} could not be checked`;
+  return checked === 1 ? `The backup of ${name} is fine` : `All ${some(checked)} are fine`;
 }
 
 /** How many files of a damaged backup have nothing known to be wrong, or null when that was not recorded. */

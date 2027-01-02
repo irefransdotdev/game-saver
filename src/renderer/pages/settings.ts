@@ -4,16 +4,14 @@ import { awayWarning, offWhileAway } from '../components/away.ts';
 import { changeLocation } from '../dialogs/location.ts';
 import { h, icon, inputOf, spinner } from '../dom.ts';
 import type { Child, Children } from '../dom.ts';
-import { ago, date, plural, size, updateText } from '../format.ts';
+import { ago, checkingText, date, plural, size, updateText } from '../format.ts';
 import { current, go, refresh, run, saver, toast, ui } from '../state.ts';
-
-const checkingText = (done: number, total: number) => `Checking ${Math.min(done + 1, total)} of ${total}`;
 
 /** Counts on the button without redrawing the page. */
 export function updateCheck(p: Progress): void {
   if (p.action !== 'check' || p.done === p.total || p.total === null) return;
-  if (ui.view?.ready && ui.view.check) ui.view.check.running = { done: p.done, total: p.total }; // for the next redraw
-  const label = document.querySelector('[data-key=check] .num');
+  if (!p.only && ui.view?.ready && ui.view.check) ui.view.check.running = { done: p.done, total: p.total }; // for the next redraw
+  const label = document.querySelector(`[data-key=${p.only ? `check-${p.appid}` : 'check'}] .num`);
   if (label) label.textContent = checkingText(p.done, p.total);
 }
 

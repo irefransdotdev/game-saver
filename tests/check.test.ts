@@ -280,3 +280,32 @@ test('reasons in words, and when only damaged backups are left', () => {
   const left = (status: 'none' | 'ok', ...damaged: boolean[]) => onlyDamagedLeft({ status, backups: damaged.map((d) => ({ ...backup, damaged: d })) });
   assert.deepEqual([left('none', true, true), left('none', true, false), left('ok', true), left('none')], [true, false, false, false]);
 });
+
+test('one game can be checked again: it reads contents too, and Settings stays in step', async (t) => {
+  const s = await setup(t);
+  const one = await s.backUp('one'), two = await s.backUp('two');
+  await fs.cp(path.dirname(one.dir), path.join(s.backupDir, 'Other Game [600]'), { recursive: true });
+  const other = path.join(s.backupDir, 'Other Game [600]', path.basename(one.dir), 'snapshot.json');
+  await put(other, JSON.stringify({ ...JSON.parse(await fs.readFile(other, 'utf8')), appid: 600, name: 'Other Game' }));
+  await fs.rename(one.stored, `${one.stored}.test`);
+  await put(two.stored, 'owt'); // the same size
+  await s.engine.checkBackups();
+  const at = must(s.engine.checkState.last).at;
+
+  const seen: Progress[] = [];
+  s.engine.on('progress', (p) => seen.push(p));
+  await fs.rename(`${one.stored}.test`, one.stored);
+  const result = await s.engine.checkGame(500);
+  assert.deepEqual([result.checked, result.damaged.map((b) => b.id)], [2, [two.id]]);
+  assert.deepEqual(await flags(s), [true, false]);
+  assert.deepEqual(seen.map((p) => 'only' in p && [p.appid, p.only, p.done, p.total]), [[500, true, 0, 2], [500, true, 1, 2], [500, true, 0, 0]]);
+  assert.equal(s.engine.checkState.running, null);
+  assert.equal(must(s.engine.checkState.last).at, at);
+  assert.deepEqual(must(s.engine.checkState.last).damaged.filter((b) => b.appid === 500).map((b) => b.id), [two.id]);
+
+  await put(two.stored, 'two');
+  assert.deepEqual((await s.engine.checkGame(500)).damaged, []);
+  assert.deepEqual(s.state().backups.map((b) => b.damaged), [false, false]);
+  await fs.rename(s.backupDir, `${s.backupDir} away`);
+  await assert.rejects(s.engine.checkGame(500));
+});
