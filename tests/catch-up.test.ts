@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
 import path from 'node:path';
 import test from 'node:test';
 import type { TestContext } from 'node:test';
@@ -40,12 +41,12 @@ test('backs up changed games only, as automatic backups', async (t) => {
   const s = await setup(t);
   const progress: Progress[] = [];
   s.engine.on('progress', (p) => progress.push(p));
-  assert.deepEqual(await s.engine.catchUp(), { created: ['Alpha', 'Beta', 'Gamma'], failed: [] });
+  assert.deepEqual(await s.engine.catchUp(), { created: ['Alpha', 'Beta', 'Gamma'], damaged: [], failed: [] });
   assert.deepEqual(await s.counts(), [2, 2, 2, 0, 0]);
   assert.equal((await s.snaps(1))[0].reason, 'auto');
   const last = must(progress.at(-1));
   assert.equal(last.done, last.total);                                  // the window's progress is cleared
-  assert.deepEqual(await s.engine.catchUp(), { created: [], failed: [] });
+  assert.deepEqual(await s.engine.catchUp(), { created: [], damaged: [], failed: [] });
 });
 
 test('running games are skipped, even before the watcher has seen them', async (t) => {
@@ -59,7 +60,7 @@ test('running games are skipped, even before the watcher has seen them', async (
 test('nothing happens with auto backup off', async (t) => {
   const s = await setup(t);
   await s.engine.updateSettings({ autoBackup: false });
-  assert.deepEqual(await s.engine.catchUp(), { created: [], failed: [] });
+  assert.deepEqual(await s.engine.catchUp(), { created: [], damaged: [], failed: [] });
   assert.deepEqual(await s.counts(), [1, 1, 1, 0, 0]);
 });
 
@@ -67,7 +68,7 @@ test('one failure does not stop the others', async (t) => {
   const s = await setup(t);
   const backup = s.engine.backup.bind(s.engine);
   s.engine.backup = (appid, ...rest) => (appid === 2 ? Promise.reject(new Error('disk trouble')) : backup(appid, ...rest));
-  assert.deepEqual(await s.engine.catchUp(), { created: ['Alpha', 'Gamma'], failed: [{ name: 'Beta', error: 'disk trouble' }] });
+  assert.deepEqual(await s.engine.catchUp(), { created: ['Alpha', 'Gamma'], damaged: [], failed: [{ name: 'Beta', error: 'disk trouble' }] });
 });
 
 test('quitting or turning auto backup off midway stops before the next game', async (t) => {
@@ -103,4 +104,18 @@ test('damaged backups: one notification names the games and leads to the only on
   const b = (appid: number, name: string, id: string) => ({ appid, name, id, createdAt: 1 });
   assert.deepEqual(damagedNotice([b(1, 'A', 'x')]), { title: 'A backup is damaged', text: 'Files are missing or incomplete in a backup of A. Click to see it.', page: 'game-1' });
   assert.deepEqual(damagedNotice([b(1, 'A', 'x'), b(1, 'A', 'y'), b(2, 'B', 'x')]), { title: '3 backups are damaged', text: 'Files are missing or incomplete in backups of A and B. Click to see them.', page: undefined });
+});
+
+test('a damaged newest backup is given as the reason, not that the game changed', async (t) => {
+  const s = await setup(t);
+  await s.engine.catchUp();
+  const [newest] = await s.snaps(1);
+  await fs.rm(path.join(newest.dir, 'files', 'winDocuments', 'Alpha', 'a.sav'));
+  await s.engine.quickLook();
+  await s.save(2, 'newest save of all');
+  await s.engine.scan();
+  assert.deepEqual(await s.engine.catchUp(), { created: ['Alpha', 'Beta'], damaged: ['Alpha'], failed: [] });
+  assert.deepEqual(catchUpNotice(['A'], ['A']), { title: 'Backed up again', text: 'The newest backup of A was damaged. Its saves are backed up again.' });
+  assert.equal(catchUpNotice(['A', 'B'], ['A', 'B'], true).text, 'The newest backups of A and B were damaged. Their saves are backed up again.');
+  assert.deepEqual(catchUpNotice(['A', 'B'], ['A']), { title: 'Caught up on 2 games', text: 'A and B changed or had a damaged backup. Their saves are backed up now.' });
 });

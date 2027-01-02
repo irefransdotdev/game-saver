@@ -376,32 +376,38 @@ export class Engine extends EventEmitter<EngineEvents> {
   /**
    * Backs up what was played while the app was closed. Games never backed up are left alone, so a whole library
    * is not copied unasked, unless they closed while the backups could not be reached. Games being played are left to
-   * the watcher.
+   * the watcher. damaged: the ones in created whose newest backup was damaged.
    */
-  async catchUp(shouldStop: () => boolean = () => false): Promise<{ created: string[]; failed: BackupAllResult['failed'] }> {
-    const created: string[] = [], failed: BackupAllResult['failed'] = [];
+  async catchUp(shouldStop: () => boolean = () => false): Promise<{ created: string[]; damaged: string[]; failed: BackupAllResult['failed'] }> {
+    const created: string[] = [], damaged: string[] = [], failed: BackupAllResult['failed'] = [];
     const stop = () => shouldStop() || !this.settings.autoBackup;
     const due = (s?: GameState) => s?.status === 'changed' || (s?.status === 'never' && Boolean(this.settings.owed?.includes(s.game.appid)));
     const todo = [...this.games.values()].filter(due).map((s) => s.game).sort((a, b) => a.name.localeCompare(b.name));
     const count = todo.length;
-    let shown = false;
+    let shown = false, bad = false;
     for (const [index, game] of todo.entries()) {
       if (stop()) break;
       // Asked inside the queue, as settings, saves and running games change while earlier jobs finish.
       const wanted = async () => {
-        if (stop() || !due(this.games.get(game.appid))) return false;
+        const state = this.games.get(game.appid);
+        if (stop() || !due(state)) return false;
+        bad = newestDamaged(state?.backups ?? []);
         const now = await this.sys.readRunningApps(this.#watched()); // the watcher may not have looked yet
         if ([game.appid, ...game.aliases].some((id) => now.has(id))) return false;
         shown = true;
         this.emit('progress', { action: 'backup', appid: game.appid, name: game.name, index, count, done: index, total: count });
         return true;
       };
-      try { if ((await this.backup(game.appid, 'auto', { index, count }, wanted)).status === 'created') created.push(game.name); }
+      try {
+        if ((await this.backup(game.appid, 'auto', { index, count }, wanted)).status !== 'created') continue;
+        created.push(game.name);
+        if (bad) damaged.push(game.name);
+      }
       catch (e) { failed.push({ name: game.name, error: errorMessage(e) }); }
     }
     if (shown) this.emit('progress', { action: 'backup', done: count, total: count });
     if (this.settings.owed?.length) await this.#locked(() => this.#save({ owed: this.settings.owed?.filter((id) => this.away !== null || this.games.get(id)?.status === 'never') }));
-    return { created, failed };
+    return { created, damaged, failed };
   }
 
   /** Shows whether playing changed the saves, without backing them up. */

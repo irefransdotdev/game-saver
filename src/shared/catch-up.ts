@@ -7,12 +7,15 @@ export function listNames(names: string[], total = names.length): string {
   return shown.length > 1 ? `${shown.slice(0, -1).join(', ')} and ${shown.at(-1)}` : shown[0] ?? '';
 }
 
-/** back: the backups could not be reached for a while, instead of Game Saver being closed. */
-export function catchUpNotice(names: string[], back = false): { title: string; text: string } {
+/** damaged: the ones backed up because their newest backup was damaged. back: the backups could not be reached for a while, instead of Game Saver being closed. */
+export function catchUpNotice(names: string[], damaged: string[] = [], back = false): { title: string; text: string } {
   const one = names.length === 1;
+  if (damaged.length === names.length) {
+    return { title: 'Backed up again', text: `The newest ${one ? 'backup' : 'backups'} of ${listNames(names)} ${one ? 'was' : 'were'} damaged. ${one ? 'Its' : 'Their'} saves are backed up again.` };
+  }
   return {
     title: `Caught up on ${names.length.toLocaleString()} ${one ? 'game' : 'games'}`,
-    text: `${listNames(names)} changed while ${back ? "your backups couldn't be reached" : 'Game Saver was closed'}. ${one ? 'Its' : 'Their'} saves are backed up now.`,
+    text: `${listNames(names)} changed${damaged.length ? ' or had a damaged backup' : ` while ${back ? "your backups couldn't be reached" : 'Game Saver was closed'}`}. ${one ? 'Its' : 'Their'} saves are backed up now.`,
   };
 }
 

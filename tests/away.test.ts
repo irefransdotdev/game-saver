@@ -59,7 +59,7 @@ test('a missing folder is noticed, and nothing is written there', async (t) => {
   await assert.rejects(s.engine.backupAll(), /is missing/);
   await assert.rejects(s.engine.checkBackups(), /is missing/);
   await assert.rejects(s.engine.importFile(path.join(s.dir, 'x.gamesave')), /is missing/);
-  assert.deepEqual(await s.engine.catchUp(), { created: [], failed: [] });
+  assert.deepEqual(await s.engine.catchUp(), { created: [], damaged: [], failed: [] });
   assert.equal(await s.engine.findBackups(), false);
   assert.equal(await s.there(s.backupDir), false);
 });
@@ -91,7 +91,7 @@ test('backups come back by themselves, and a changed game is caught up on', asyn
   await s.plug(); await back;
   assert.equal(s.engine.away, null);
   assert.deepEqual(statuses(s.engine), ['changed', 'never', 'none']);
-  assert.deepEqual(await s.engine.catchUp(), { created: ['Alpha'], failed: [] });
+  assert.deepEqual(await s.engine.catchUp(), { created: ['Alpha'], damaged: [], failed: [] });
   assert.equal(await s.count(1), 2);
 });
 
@@ -110,7 +110,7 @@ test('closing a game says so once, and even a game without a backup is caught up
   await s.plug();
   const next = s.make();
   await next.init();
-  assert.deepEqual(await next.catchUp(), { created: ['Beta'], failed: [] });
+  assert.deepEqual(await next.catchUp(), { created: ['Beta'], damaged: [], failed: [] });
   assert.deepEqual(next.settings.owed, []);
 });
 
@@ -138,5 +138,5 @@ test('an unplugged drive is told apart from a missing folder', async (t) => {
 });
 
 test('the catch-up notification says why', () => {
-  assert.equal(catchUpNotice(['Alpha'], true).text, "Alpha changed while your backups couldn't be reached. Its saves are backed up now.");
+  assert.equal(catchUpNotice(['Alpha'], [], true).text, "Alpha changed while your backups couldn't be reached. Its saves are backed up now.");
 });

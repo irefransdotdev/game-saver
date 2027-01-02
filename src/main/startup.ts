@@ -53,8 +53,8 @@ export function createEngine(): void {
 /** One notification for the whole run, not one per game. */
 async function catchUp(back = false): Promise<void> {
   try {
-    const { created, failed } = await state.engine.catchUp(() => state.quitting);
-    if (created.length) { const { title, text } = catchUpNotice(created, back); notify(title, text); }
+    const { created, damaged, failed } = await state.engine.catchUp(() => state.quitting);
+    if (created.length) { const { title, text } = catchUpNotice(created, damaged, back); notify(title, text); }
     if (!failed.length) return;
     const names = listNames(failed.map((f) => f.name));
     state.lastError = `Backup failed for ${names}`;
