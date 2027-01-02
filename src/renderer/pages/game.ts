@@ -2,7 +2,7 @@ import { canDelete, totalSize } from '../../shared/cleanup.ts';
 import { backupToRestore, checkedText, needsBackup, newestDamaged, onlyDamagedLeft, problemText, usableFiles } from '../../shared/labels.ts';
 import { awayWarning } from '../components/away.ts';
 import { addFolder, backup, call, findSaves, searched, viewBackups } from '../actions.ts';
-import { buttons, summary, uninstalledTag, working } from '../components/game.ts';
+import { buttons, summary, tags, working } from '../components/game.ts';
 import { backupTags } from '../components/tag.ts';
 import { deleteDamaged, openCleanup } from '../dialogs/cleanup.ts';
 import { openRestore } from '../dialogs/restore.ts';
@@ -80,7 +80,7 @@ export function gamePage(): Children {
       h('button', { 'data-key': 'usable', onclick: () => viewBackups(g) }, icon('folder'), 'Open folder')),
     heroBox,
     h('div', { class: 'head' },
-      h('div', {}, h('div', { class: 'title' }, h('h1', {}, g.name), uninstalledTag(g)), summary(g, true)),
+      h('div', {}, h('div', { class: 'title' }, h('h1', {}, g.name), tags(g, true)), summary(g, true)),
       buttons(g, true)),
     h('section', {},
       h('header', {}, h('h2', {}, 'Save locations', g.bytes > 0 && h('span', { class: 'amount num' }, `${size(g.bytes)} in ${plural(g.files, 'file')}`)), h('div', { class: 'actions' },

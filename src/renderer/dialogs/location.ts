@@ -23,7 +23,7 @@ function askAway(p: LocationPlan): void {
   const cancel = button('Cancel', () => dialog.close()), again = button('Choose another', () => { dialog.close(); changeLocation(); });
   const drive = p.from.slice(0, 2).toUpperCase();
   const [title, facts, note, ...actions] = found
-    ? ['Use this folder?', [path(p.dir), `It has ${plural(found, 'backup')} of ${plural(p.found.games, 'game')} (${size(p.found.bytes)}).`],
+    ? ['Use this folder?', [path(p.dir), `It has ${plural(found, 'backup')} of ${plural(p.found.games, 'game')}, ${size(p.found.bytes)} in total.`],
       h('p', { class: 'dim' }, 'Game Saver will use them from now on. Nothing is moved or copied.'), cancel, button('Use this folder', use, 'primary')] as const
     : p.away === 'folder'
       ? ['Start over in this folder?', [path(p.dir), 'There are no backups in it.'],
@@ -51,7 +51,7 @@ export function askLocation(p: LocationPlan): void {
     h('ul', {},
       h('li', {}, 'From ', h('span', { class: 'path' }, p.from)), h('li', {}, 'To ', h('span', { class: 'path' }, p.dir)),
       p.snapshots > 0
-        ? h('li', {}, `You have ${plural(p.snapshots, 'backup')} of ${plural(p.games, 'game')} (${size(p.bytes)}). If you move them, the old copies are removed only after every file is checked. If you leave them, they will not show in Game Saver until you change back.`)
+        ? h('li', {}, `You have ${plural(p.snapshots, 'backup')} of ${plural(p.games, 'game')}, ${size(p.bytes)} in total. If you move them, the old copies are removed only after every file is checked. If you leave them, they will not show in Game Saver until you change back.`)
         : !trashed && h('li', {}, 'There are no backups in the current location to move.'),
       trashed > 0 && h('li', {}, `The Trash holds ${plural(trashed, 'backup')}. They move along with your backups, or stay if you leave them there.`)),
     h('div', { class: 'actions' },

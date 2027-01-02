@@ -86,7 +86,7 @@ h1 + .warning { margin-top: 12px; }
 .bad, .why, .amount.bad, button.link.soft.bad { color: var(--bad); }
 
 .games { list-style: none; margin: 0 -10px; padding: 0; display: grid; gap: 6px; } /* pictures line up with the search box */
-.game { display: grid; grid-template-columns: 124px minmax(0, 1fr) auto; gap: 16px; align-items: center; padding: 10px; border-radius: 8px; }
+.game { display: grid; grid-template-columns: 200px minmax(0, 1fr) auto; gap: 16px; align-items: center; padding: 10px; border-radius: 8px; }
 .game:hover { background: var(--panel); }
 .game.active { position: relative; overflow: hidden; background: var(--panel); }
 .game .fill { position: absolute; inset: auto 0 0; height: 2px; background: var(--accent); transform-origin: 0 50%; transition: scale .12s linear; }
@@ -105,30 +105,33 @@ button:is(.done, .good):disabled { opacity: 1; }
 .game .open:hover { background: none; color: var(--accent); }
 .title { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; margin-bottom: 3px; }
 .title .tag { margin-left: 0; }
-.facts { display: flex; flex-wrap: wrap; align-items: baseline; color: var(--dim); font-size: 13px; margin-top: 1px; padding-left: 15px; }
 .amount { margin-left: 10px; color: var(--dim); font-size: 13px; font-weight: 400; }
-.facts > :not(:last-child)::after { content: "·"; margin: 0 7px; color: var(--dim); } /* after, so a wrapped line does not start with it */
-.facts .state { margin-left: -15px; font-size: 14px; }
+.dates { display: flex; flex-wrap: wrap; gap: 4px 24px; font-size: 13px; line-height: 1.4; }
+.facts { display: flex; flex-wrap: wrap; gap: 4px 24px; font-size: 13px; line-height: 1.4; margin-top: 4px; }
+.facts button:not(:hover, :focus-visible) .size { color: var(--dim); }
+.facts button.link.soft:not(:hover, :focus-visible) { color: var(--text); }
+:is(.dates, .facts) > * { min-width: 140px; } /* so they line up, also from row to row */
+.dates > :nth-child(n + 3) { min-width: 0; } /* the damaged count, so it fits on the same line */
+.head .dates { margin-top: 10px; font-size: inherit; line-height: inherit; }
+:is(.dates, .facts) .dim { font-size: 12px; }
 .actions { display: flex; gap: 8px; }
+.game .actions { align-self: start; margin-top: 4px; } /* level with the top of the picture */
 .columns { display: grid; grid-template-columns: 100px 120px; }
 .columns button { padding-inline: 0; }
 .do-restore { grid-column: 1; } .do-backup { grid-column: 2; }
 .do-restore:only-child { grid-column: 2; } /* with nothing to back up, it takes that place */
-/* Icon under the status dot, text under the status text. */
-button.link.locate { padding: 2px 6px; margin: 3px 0 0 -8px; gap: 5px; font-size: 13px; }
 button.link.below { margin: 2px 0 0 -8px; } /* its icon lines up with the text above */
 /* Quiet links, as grey as the text around them until pointed at: they are on every row. */
 button.link.soft { padding: 0; border-radius: 2px; font-size: 13px; color: var(--dim); text-decoration: underline; text-decoration-color: #98a3b34d; text-underline-offset: 3px; }
 button.link.soft:is(:hover, :focus-visible) { background: none; color: var(--accent); text-decoration-color: currentColor; }
-.locate .icon { width: 12px; height: 12px; stroke-width: 2.4; }
-[data-tip] { position: relative; }
-[data-tip]:is(:hover, :focus-visible)::after { content: attr(data-tip); position: absolute; z-index: 2; left: calc(100% + 8px); top: 50%; translate: 0 -50%; width: 270px; padding: 9px 12px; white-space: normal; text-align: left; font-size: 13px; font-weight: 400; color: var(--text); background: var(--raised); border: 1px solid #3a4656; border-radius: 6px; box-shadow: 0 6px 20px rgb(0 0 0 / .45); pointer-events: none; }
-.state::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: currentColor; margin-right: 7px; }
-.state.ok { color: var(--ok); } .state.changed, .state.never, .state.missing { color: var(--warn); } .state.none { color: var(--dim); } .state.running { color: var(--accent); }
 
-.art { width: 124px; height: 58px; border-radius: 4px; background: var(--raised); overflow: hidden; display: grid; place-items: center; color: var(--dim); font-weight: 600; font-size: 18px; }
+/* From the top of the name to the bottom of the last line beside it. Steam's pictures have this shape.
+   The mask hides nothing. It makes the picture and the strip be cut as one, or the picture shines through at the corners. */
+.art { align-self: stretch; width: 200px; min-height: 58px; max-height: 100px; margin: 4px 0; border-radius: 4px; clip-path: inset(0 round 4px); mask: linear-gradient(#000 0 0); background: var(--raised); display: grid; place-items: center; color: var(--dim); font-weight: 600; font-size: 18px; }
 .art > * { grid-area: 1 / 1; }
 .art img { width: 100%; height: 100%; object-fit: cover; }
+.art:has(.strip) img { filter: brightness(.5); } /* so the strip stands out. It needs the z-index, because a filtered picture is drawn last */
+.art .strip { z-index: 1; place-self: end stretch; margin-bottom: -2px; padding: 1px 0 4px; /* past the edge, or a line of the picture shows under it on a scaled screen */ background: #0b0e13d9; color: var(--text); font-size: 11px; font-weight: 400; text-align: center; }
 .cover-play, .cover-play:hover:not(:disabled) { width: 100%; height: 100%; padding: 0; display: grid; place-items: center; border: 0; border-radius: inherit; background: #0b0e1380; color: var(--play-ink); opacity: 0; }
 .game:hover .cover-play:not(:disabled), .cover-play:focus-visible, .cover-play.starting { opacity: 1; }
 .cover-play:disabled:not(.starting) { opacity: 0; }
@@ -139,7 +142,7 @@ button.link.soft:is(:hover, :focus-visible) { background: none; color: var(--acc
 .hero { height: 170px; border-radius: 8px; overflow: hidden; background: var(--raised); margin: 12px 0 18px; }
 .hero img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 30%; }
 
-.head { display: flex; flex-wrap: wrap; gap: 12px 16px; align-items: center; justify-content: space-between; margin-bottom: 26px; }
+.head { display: flex; flex-wrap: wrap; gap: 12px 16px; align-items: start; justify-content: space-between; margin-bottom: 26px; }
 .head > div:first-child { min-width: 0; flex: 1 1 260px; }
 section { margin-bottom: 28px; }
 section > header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 6px; }
@@ -150,9 +153,9 @@ section > header + .rows { border-top: 0; }
 .path { font-family: "Cascadia Mono", Consolas, monospace; font-size: 12.5px; overflow-wrap: anywhere; user-select: text; }
 .tag { color: var(--dim); border: 1px solid var(--line); border-radius: 4px; padding: 0 6px; font-size: 12px; margin-left: 8px; white-space: nowrap; }
 .tag[title] { cursor: help; }
-.tag.latest { color: var(--ok); border-color: #2b6b45; background: #163322; }
+:is(.tag.latest, .tag.ok) { color: var(--ok); border-color: #2b6b45; background: #163322; }
 .tag.active { color: #a9d6ff; border-color: #2b557f; background: #17304a; }
-.tag.lastgood { color: var(--warn); border-color: #6b5426; background: #2c2515; }
+:is(.tag.lastgood, .tag.warn) { color: var(--warn); border-color: #6b5426; background: #2c2515; }
 .tag.bad { color: var(--bad); border-color: #7d3f3a; }
 
 .empty { padding: 56px 16px; text-align: center; color: var(--dim); }
@@ -234,10 +237,17 @@ dialog:has(.picks, .rows.plain, .places) { width: min(600px, calc(100vw - 48px))
 .small { font-size: 12.5px; }
 dialog ul.rows.plain { padding: 0; display: block; margin-bottom: 16px; }
 .soon { color: var(--warn); }
-.head.trash { margin-bottom: 16px; }
+.head.trash { align-items: center; margin-bottom: 16px; }
 .trashed li > button { margin-left: 8px; }
 .toast .link { padding: 0 0 0 12px; }
 
+/* The buttons go under the text, so the dates stay side by side. */
+@media (max-width: 1075px) {
+  .game { grid-template-columns: 200px minmax(0, 1fr); gap: 8px 16px; }
+  .game .actions { grid-column: 2; margin-top: 0; }
+  .columns { grid-template-columns: 120px 100px; justify-content: start; }
+  .do-backup { grid-column: 1; grid-row: 1; } .do-restore { grid-column: 2; grid-row: 1; } .do-restore:only-child { grid-column: 1; }
+}
 @media (max-width: 860px) {
   body { grid-template-columns: 172px minmax(0, 1fr); }
   #main { padding: 16px; }
@@ -245,12 +255,10 @@ dialog ul.rows.plain { padding: 0; display: block; margin-bottom: 16px; }
   .bar { flex-wrap: wrap; gap: 8px; }
   .bar input { flex: 1 0 100%; max-width: none; }
   .bar .push { margin-left: 0; }
-  .game { grid-template-columns: 92px minmax(0, 1fr); gap: 8px 12px; }
-  .game .art { width: 92px; height: 43px; font-size: 15px; }
-  .game .actions { grid-column: 2; }
-  .columns { grid-template-columns: 120px 100px; justify-content: start; }
-  .do-backup { grid-column: 1; grid-row: 1; } .do-restore { grid-column: 2; grid-row: 1; } .do-restore:only-child { grid-column: 1; }
-  [data-tip]:is(:hover, :focus-visible)::after { left: 0; top: auto; bottom: calc(100% + 8px); translate: none; }
+  .game { grid-template-columns: 124px minmax(0, 1fr); column-gap: 12px; }
+  .game .art { width: 124px; height: 58px; align-self: start; font-size: 15px; } /* the text beside it wraps, so the picture keeps its own shape */
+  :is(.dates, .facts) { column-gap: 12px; }
+  :is(.dates, .facts) > * { min-width: 132px; }
   .hero { height: 120px; }
 }
 /* Folders that may hold the saves. */

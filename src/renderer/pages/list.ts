@@ -2,7 +2,7 @@ import { backupAllLabel } from '../../shared/labels.ts';
 import type { GameView } from '../../shared/types.ts';
 import { backupAll, importSave } from '../actions.ts';
 import { AWAY, awayWarning, offWhileAway } from '../components/away.ts';
-import { art, buttons, locateLink, summary, uninstalledTag, working } from '../components/game.ts';
+import { art, buttons, summary, tags, working } from '../components/game.ts';
 import { spaceWarnings } from '../components/space.ts';
 import { h, icon, inputOf, spinner, startedAgo } from '../dom.ts';
 import type { Children } from '../dom.ts';
@@ -14,8 +14,8 @@ export function gameRow(g: GameView): HTMLElement {
   const part = working(g.appid), done = finishedAgo(g.appid);
   const row = h('li', { class: `game${part !== null ? ' active' : done !== null ? ' finished' : ''}`, 'data-row': g.appid }, art(g),
     h('div', {},
-      h('div', { class: 'title' }, h('button', { class: 'open', 'data-key': `open-${g.appid}`, onclick: () => go('game', g.appid) }, g.name), uninstalledTag(g)),
-      summary(g), locateLink(g)),
+      h('div', { class: 'title' }, h('button', { class: 'open', 'data-key': `open-${g.appid}`, onclick: () => go('game', g.appid) }, g.name), tags(g)),
+      summary(g)),
     buttons(g), part !== null && h('div', { class: 'fill' }));
   if (part !== null) showPart(row, part);
   return done === null ? row : startedAgo(row, done);
