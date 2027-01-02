@@ -1,4 +1,5 @@
-import { latestBackup, needsBackup } from '../../shared/labels.ts';
+import { totalSize } from '../../shared/cleanup.ts';
+import { backupToRestore, latestBackup, needsBackup } from '../../shared/labels.ts';
 import { addFolder, backup, call } from '../actions.ts';
 import { buttons, newestDamaged, summary, uninstalledTag, working } from '../components/game.ts';
 import { openRestore } from '../dialogs/restore.ts';
@@ -17,11 +18,12 @@ export function gamePage(): Children {
   const hero = h('img', { src: `art://game/${g.appid}/hero`, alt: '' });
   const heroBox = h('div', { class: 'hero' }, hero);
   hero.addEventListener('error', () => heroBox.remove());
-  const latest = latestBackup(g.backups);
+  const offer = backupToRestore(g);
   return [
     h('button', { class: 'link', 'data-key': 'back', onclick: () => go('all') }, icon('back'), 'All games'),
-    g.missing && latest && warning('The saves of this game were gone when you last closed it. If you did not delete them yourself, restore your last backup.',
-      h('button', { 'data-key': 'missing', disabled: locked || g.running, onclick: () => openRestore(g, latest.id) }, icon('restore'), 'Restore last backup')),
+    offer && warning(offer.why === 'gone' ? 'The saves of this game were gone when you last closed it. If you did not delete them yourself, restore your last backup.'
+      : 'No saves on this PC, but you have a backup. Restore it before you play.',
+      h('button', { 'data-key': 'missing', disabled: locked || g.running, onclick: () => openRestore(g, offer.backup.id) }, icon('restore'), 'Restore last backup')),
     newestDamaged(g) && needsBackup(g) && warning('Your newest backup is damaged. Your saves are still on this PC, so make a fresh backup now.',
       h('button', { 'data-key': 'fresh', disabled: locked || working(g.appid) !== null, onclick: () => backup(g) }, icon('save'), 'Back up now')),
     heroBox,
@@ -29,19 +31,19 @@ export function gamePage(): Children {
       h('div', {}, h('div', { class: 'title' }, h('h1', {}, g.name), uninstalledTag(g)), summary(g, true)),
       buttons(g, true)),
     h('section', {},
-      h('header', {}, h('h2', {}, 'Save locations'), h('button', { 'data-key': 'add', disabled: locked, onclick: () => addFolder(g) }, icon('addFolder'), hasSaves(g) ? 'Add another folder' : 'Locate game save')),
+      h('header', {}, h('h2', {}, 'Save locations', g.bytes > 0 && h('span', { class: 'amount num' }, `${size(g.bytes)} in ${plural(g.files, 'file')}`)), h('button', { 'data-key': 'add', disabled: locked, onclick: () => addFolder(g) }, icon('addFolder'), hasSaves(g) ? 'Add another folder' : 'Locate game save')),
       g.folders.length || g.registry
         ? h('ul', { class: 'rows' },
           g.folders.map((f, i) => h('li', {},
             h('div', {}, h('div', { class: 'path' }, f.path), h('div', { class: 'dim' }, `Found by: ${f.sources.join(', ')}`)),
             h('button', { class: 'link', 'aria-label': `Open ${f.path}`, 'data-key': `loc-${i}`, onclick: () => call('openSaveFolder', g.appid, i) }, icon('folder'), 'Open folder'))),
           g.registry > 0 && h('li', {}, h('div', {}, `${plural(g.registry, 'save entry', 'save entries')} in the Windows registry`)))
-        : h('p', { class: 'dim' }, 'No saves were found in the places this game is known to use. Play it once and rescan, or choose Locate game save if you know the folder.'),
+        : h('p', { class: 'dim' }, 'No saves found yet. Play it once and rescan, or locate the folder yourself.'),
       g.customFolders.length > 0 && h('ul', { class: 'rows' }, g.customFolders.map((f) => h('li', {},
         h('div', {}, h('div', { class: 'path' }, f), h('div', { class: 'dim' }, 'Added by you')),
         h('button', { class: 'link', 'aria-label': `Stop using ${f}`, 'data-key': `rm-${f}`, disabled: locked, onclick: () => run(`game-${g.appid}`, 'Updating', () => saver.call('removeFolder', g.appid, f)) }, 'Stop using'))))),
     h('section', { id: 'backups' },
-      h('header', {}, h('h2', {}, 'Backups')),
+      h('header', {}, h('h2', {}, 'Backups', g.backups.length > 0 && h('span', { class: 'amount num' }, `${size(totalSize(g.backups))} in ${plural(g.backups.length, 'backup')}`))),
       g.backups.length
         ? h('ul', { class: 'rows' }, g.backups.map((b) => h('li', {},
           h('div', { class: 'num' }, h('span', {}, date(b.createdAt)), b === latestBackup(g.backups) && h('span', { class: 'tag latest' }, 'Latest'), REASONS[b.reason] && h('span', { class: 'tag' }, REASONS[b.reason]), b.pinned && h('span', { class: 'tag' }, 'Pinned'), b.damaged && h('span', { class: 'tag bad' }, 'Damaged'),

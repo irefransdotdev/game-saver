@@ -1,5 +1,6 @@
 // The parts of a game shown in the list and on its own page.
-import { latestBackup, needsBackup } from '../../shared/labels.ts';
+import { backupToRestore, latestBackup, needsBackup } from '../../shared/labels.ts';
+import { totalSize } from '../../shared/cleanup.ts';
 import type { GameView } from '../../shared/types.ts';
 import { addFolder, backup, viewBackups, viewLocation } from '../actions.ts';
 import { openRestore } from '../dialogs/restore.ts';
@@ -11,8 +12,8 @@ import { finishedAgo, ui } from '../state.ts';
 /** True when the last backup made here, on its own or by hand, no longer holds what was saved. */
 export const newestDamaged = (g: GameView) => g.backups.find((b) => b.reason !== 'imported')?.damaged === true;
 
-/** Two steady lines: what state the saves are in, then the facts. */
-export function summary(g: GameView, detail = false): Child[] {
+/** Two steady lines: what state the saves are in and when they were last backed up, then the backups and the saves. Every size stands next to what it measures. inPage: the sections below show the sizes. */
+export function summary(g: GameView, inPage = false): Child[] {
   const own = latestBackup(g.backups);
   const relative = own ? ago(own.createdAt) : '';
   const [state, text] = g.running ? ['running', 'Playing now, backs up when it closes'] : [g.status, {
@@ -22,12 +23,14 @@ export function summary(g: GameView, detail = false): Child[] {
     none: () => (g.backups.some((b) => !b.damaged) ? 'No saves on this PC, backup available' : 'No saves found'),
   }[g.status]()];
   const count = plural(g.backups.length, 'backup');
-  const facts = [
-    own && h('time', { datetime: new Date(own.createdAt).toISOString(), title: 'Last backup' }, date(own.createdAt)),
-    hasSaves(g) && h('span', {}, detail ? `${size(g.bytes)} in ${plural(g.files, 'file')}` : size(g.bytes)),
-    g.backups.length > 0 && h('span', {}, detail ? count : h('button', { class: 'link soft', 'data-key': `backups-${g.appid}`, 'aria-label': `Open the folder with ${count} of ${g.name}`, onclick: () => viewBackups(g) }, count)),
+  const links = inPage ? [] : [
+    g.backups.length > 0 && h('span', {}, h('button', { class: 'link soft', 'data-key': `backups-${g.appid}`, 'aria-label': `Open the folder with ${count} of ${g.name}`, onclick: () => viewBackups(g) }, count), ` (${size(totalSize(g.backups))})`),
+    g.folders.length > 0 && h('span', {}, h('button', { class: 'link soft', 'data-key': `view-${g.appid}`, 'aria-label': `Open save folder of ${g.name}`, title: g.folders.map((f) => f.path).join('\n'), onclick: () => viewLocation(g) }, 'Open save folder'), g.bytes > 0 && ` (${size(g.bytes)})`),
   ].filter(Boolean);
-  return [h('div', { class: `state ${state}` }, text), facts.length > 0 && h('div', { class: 'facts num' }, facts)];
+  return [
+    h('div', { class: 'facts num' }, h('span', { class: `state ${backupToRestore(g) ? 'missing' : state}` }, text),
+      own && h('time', { datetime: new Date(own.createdAt).toISOString(), title: 'Last backup' }, date(own.createdAt))),
+    links.length > 0 && h('div', { class: 'facts num' }, links)];
 }
 
 export const uninstalledTag = (g: GameView) => !g.installed && h('span', { class: 'tag' }, 'Uninstalled');
@@ -48,10 +51,6 @@ export const locateLink = (g: GameView) => !hasSaves(g) && !g.backups.length && 
   disabled: ui.busy.has(`game-${g.appid}`), onclick: () => addFolder(g),
 }, icon('addFolder'), 'Locate game save');
 
-export const viewLink = (g: GameView) => g.folders.length > 0 && h('button', {
-  class: 'link soft view', 'data-key': `view-${g.appid}`, 'aria-label': `Open save folder of ${g.name}`, title: g.folders.map((f) => f.path).join('\n'), onclick: () => viewLocation(g),
-}, 'Open save folder');
-
 /** How far the backup or restore of this game is, from 0 to 1. null when there is none. */
 export function working(appid: number): number | null {
   const p = unfinished(ui.progress);
@@ -59,13 +58,13 @@ export function working(appid: number): number | null {
   return p.total ? Math.min(1, p.count ? p.done - (p.index ?? 0) : p.done / p.total) : 0;
 }
 
-/** In the list every button has its own column, so nothing moves from row to row. */
+/** In the list every button has its own column. A Restore that is alone takes the place of Back up, so no gap is left. */
 export function buttons(g: GameView, inPage = false): HTMLElement {
   const busy = ui.busy.get(`game-${g.appid}`) ?? (working(g.appid) === null ? null : ui.progress?.action === 'restore' ? 'Restoring' : 'Backing up');
   const locked = busy !== null;
   const done = locked ? null : finishedAgo(g.appid);
   const allDamaged = g.backups.every((b) => b.damaged);
-  const restore = g.backups.length > 0 && h('button', { class: 'do-restore outline', 'data-key': `restore-${g.appid}`, 'aria-label': `Restore ${g.name}`, disabled: locked || g.running || allDamaged, title: allDamaged ? 'Every backup of this game is damaged' : g.running && 'Close the game first', onclick: () => openRestore(g) }, icon('restore'), 'Restore');
+  const restore = g.backups.length > 0 && h('button', { class: `do-restore ${!inPage && backupToRestore(g) ? 'rescue' : 'outline'}`, 'data-key': `restore-${g.appid}`, 'aria-label': `Restore ${g.name}`, disabled: locked || g.running || allDamaged, title: allDamaged ? 'Every backup of this game is damaged' : g.running && 'Close the game first', onclick: () => openRestore(g) }, icon('restore'), 'Restore');
   const save = hasSaves(g) && h('button', { class: `do-backup ${inPage ? 'primary' : needsBackup(g) ? 'wanted' : ''} ${done !== null ? 'done' : ''}`, 'data-key': `backup-${g.appid}`, 'aria-label': `Back up ${g.name}`, disabled: locked || done !== null, onclick: () => backup(g) }, locked ? spinner() : done !== null ? startedAgo(icon('ok'), done) : icon('save'), busy ?? (done !== null ? 'Done' : 'Back up'));
   return h('div', { class: inPage ? 'actions' : 'actions columns' }, restore, save);
 }

@@ -34,7 +34,7 @@ function checkRow(): HTMLElement {
       !busy && last?.damaged.map((b) => h('div', { class: 'damagedline' }, h('span', {}, `${b.name}, ${date(b.createdAt)}`),
         current().games.some((g) => g.appid === b.appid && g.backups.some((x) => x.id === b.id)) && h('button', { class: 'link', 'data-key': `damaged-${b.appid}-${b.id}`, 'aria-label': `View ${b.name}`, onclick: () => go('game', b.appid) }, 'View game')))),
     h('button', { 'data-key': 'check', disabled: Boolean(busy), onclick: () => run('check', 'Checking', () => saver.call('checkBackups')) },
-      busy ? spinner() : icon('ok'), h('span', { class: 'num' }, running ? checkingText(running.done, running.total) : busy ? 'Checking' : last ? 'Check again' : 'Check now')));
+      busy && spinner(), h('span', { class: 'num' }, running ? checkingText(running.done, running.total) : busy ? 'Checking' : last ? 'Check again' : 'Check now')));
 }
 
 export function settingsPage(): Children {

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { backupAllLabel, latestBackup } from '../src/shared/labels.ts';
-import type { GameStatus } from '../src/shared/types.ts';
+import { backupAllLabel, backupToRestore, latestBackup } from '../src/shared/labels.ts';
+import type { BackupInfo, GameStatus } from '../src/shared/types.ts';
 
 const label = (...all: GameStatus['status'][]) => backupAllLabel(all.map((status) => ({ status })));
 
@@ -17,4 +17,14 @@ test('labels: the latest backup is the newest good one that is your own', () => 
   assert.equal(latestBackup([shared, bad, own, safety]), own);
   assert.equal(latestBackup([safety, own]), safety);
   assert.equal(latestBackup([shared, bad]), undefined);
+});
+
+test('labels: a backup is offered when an installed game has no saves, or when they were gone as it closed', () => {
+  const own: BackupInfo = { id: 'a', createdAt: 1, reason: 'auto', pinned: false, bytes: 1, files: 1, damaged: false };
+  const game = { status: 'none' as const, missing: false, installed: true, running: false, backups: [own] };
+  assert.deepEqual(backupToRestore(game), { backup: own, why: 'empty' });
+  assert.deepEqual(backupToRestore({ ...game, missing: true }), { backup: own, why: 'gone' });
+  for (const quiet of [{ installed: false }, { running: true }, { status: 'ok' as const }, { backups: [] }, { backups: [{ ...own, damaged: true }] }, { backups: [{ ...own, reason: 'imported' as const }] }]) {
+    assert.equal(backupToRestore({ ...game, ...quiet }), null);
+  }
 });
