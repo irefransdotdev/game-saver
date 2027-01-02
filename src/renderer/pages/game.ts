@@ -1,5 +1,6 @@
 import { totalSize } from '../../shared/cleanup.ts';
 import { backupToRestore, latestBackup, needsBackup } from '../../shared/labels.ts';
+import { awayWarning } from '../components/away.ts';
 import { addFolder, backup, call } from '../actions.ts';
 import { buttons, newestDamaged, summary, uninstalledTag, working } from '../components/game.ts';
 import { openRestore } from '../dialogs/restore.ts';
@@ -18,9 +19,10 @@ export function gamePage(): Children {
   const hero = h('img', { src: `art://game/${g.appid}/hero`, alt: '' });
   const heroBox = h('div', { class: 'hero' }, hero);
   hero.addEventListener('error', () => heroBox.remove());
-  const offer = backupToRestore(g);
+  const offer = backupToRestore(g), { away } = current();
   return [
     h('button', { class: 'link', 'data-key': 'back', onclick: () => go('all') }, icon('back'), 'All games'),
+    awayWarning(),
     offer && warning(offer.why === 'gone' ? 'The saves of this game were gone when you last closed it. If you did not delete them yourself, restore your last backup.'
       : 'No saves on this PC, but you have a backup. Restore it before you play.',
       h('button', { 'data-key': 'missing', disabled: locked || g.running, onclick: () => openRestore(g, offer.backup.id) }, icon('restore'), 'Restore last backup')),
@@ -53,6 +55,6 @@ export function gamePage(): Children {
             h('button', { class: 'link', 'aria-label': `Open backup from ${date(b.createdAt)}`, 'data-key': `o-${b.id}`, onclick: () => call('openBackup', g.appid, b.id) }, icon('folder'), 'Open folder'),
             h('button', { class: 'link', 'aria-label': `Share backup from ${date(b.createdAt)}`, 'data-key': `s-${b.id}`, disabled: locked || b.damaged, onclick: () => openShare(g, b) }, icon('share'), 'Share'),
             h('button', { 'aria-label': `Restore backup from ${date(b.createdAt)}`, 'data-key': `r-${b.id}`, disabled: locked || g.running || b.damaged, title: b.damaged && 'This backup is damaged', onclick: () => openRestore(g, b.id) }, icon('restore'), 'Restore')))))
-        : h('p', { class: 'dim' }, hasSaves(g) ? 'No backups yet. Click Back up to create the first one.' : 'No backups yet.')),
+        : h('p', { class: 'dim' }, away ? "Your backups can't be reached right now." : hasSaves(g) ? 'No backups yet. Click Back up to create the first one.' : 'No backups yet.')),
   ];
 }

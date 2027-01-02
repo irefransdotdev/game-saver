@@ -1,5 +1,6 @@
 import { TRASH_DAYS, daysLeft, totalSize } from '../../shared/cleanup.ts';
 import type { TrashItem } from '../../shared/types.ts';
+import { awayWarning } from '../components/away.ts';
 import { askEmpty } from '../dialogs/cleanup.ts';
 import { h, icon } from '../dom.ts';
 import type { Children } from '../dom.ts';
@@ -22,6 +23,8 @@ function row(b: TrashItem): HTMLElement {
 
 export function trashPage(): Children {
   const items = current().trash ?? [];
+  const warn = awayWarning();
+  if (warn) return [h('h1', {}, 'Trash'), warn];
   const note = `Each one is removed for good after ${TRASH_DAYS} days.`;
   return [
     h('div', { class: 'head trash' },

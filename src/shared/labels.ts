@@ -22,5 +22,6 @@ export function backupToRestore(g: Pick<GameView, 'status' | 'missing' | 'instal
 export function backupAllLabel(games: HasStatus[]): { count: number; text: string } {
   const count = games.filter(needsBackup).length;
   if (count) return { count, text: `Back up ${count.toLocaleString()} ${count === 1 ? 'game' : 'games'}` };
+  if (games.some((g) => g.status === 'away')) return { count, text: 'Back up games' };
   return { count, text: games.some((g) => g.status === 'ok') ? 'Saves up to date' : 'No saves to back up' };
 }

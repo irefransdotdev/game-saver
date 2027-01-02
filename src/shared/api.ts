@@ -39,6 +39,9 @@ export interface Api {
   emptyTrash(backups: TrashRef[]): EmptyResult;
   /** Hides a space warning, of one game by app ID or of the drive. */
   hideWarning(target: number | 'drive'): void;
+  /** Looks again for backups that could not be reached. True when they are there. */
+  findBackups(): boolean;
+  /** null when cancelled, or when the chosen folder turned out to be the one in use. */
   pickLocation(): LocationPlan | null;
   changeLocation(dir: string, move: boolean): LocationResult;
   /** False when cancelled. */

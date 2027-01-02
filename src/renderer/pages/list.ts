@@ -1,6 +1,7 @@
 import { backupAllLabel } from '../../shared/labels.ts';
 import type { GameView } from '../../shared/types.ts';
 import { backupAll, importSave } from '../actions.ts';
+import { AWAY, awayWarning, offWhileAway } from '../components/away.ts';
 import { art, buttons, locateLink, summary, uninstalledTag, working } from '../components/game.ts';
 import { spaceWarnings } from '../components/space.ts';
 import { h, icon, inputOf, spinner, startedAgo } from '../dom.ts';
@@ -42,7 +43,7 @@ export function listPage(): Children {
   const q = ui.query.trim().toLowerCase();
   const inFilter = current().games.filter((g) => test(g) || (page === 'needs' && finishedAgo(g.appid) !== null)); // finished games stay long enough to be seen
   const shown = inFilter.filter((g) => g.name.toLowerCase().includes(q));
-  const empty = q ? ['No matches', `No game here matches "${ui.query.trim()}".`] : {
+  const empty = q ? ['No matches', `No game here matches "${ui.query.trim()}".`] : current().away && (page === 'ok' || page === 'needs') ? [AWAY, 'Games appear here again once your backups can be reached.'] : {
     all: ['No Steam games found', 'Install a game in Steam, then rescan.'], ok: ['Nothing backed up yet', 'Back up your games to protect every save at once.'],
     needs: ['Everything is backed up', 'Games appear here when their saves change.'], none: ['Saves found for every game', 'Games without a known save location would appear here.'],
     installed: ['No installed games', 'Install a game in Steam, then rescan.'],
@@ -54,11 +55,11 @@ export function listPage(): Children {
   return [
     h('div', { class: 'bar' },
       h('input', { type: 'search', placeholder: 'Search games', 'aria-label': `Search ${title}`, 'data-key': 'search', value: ui.query, oninput: (e) => { ui.query = inputOf(e).value; render(); } }),
-      h('button', { class: 'push', 'data-key': 'import', disabled: ui.busy.has('import'), onclick: importSave }, icon('import'), ui.busy.get('import') ?? 'Import save'),
+      h('button', { class: 'push', 'data-key': 'import', ...offWhileAway(ui.busy.has('import')), onclick: importSave }, icon('import'), ui.busy.get('import') ?? 'Import save'),
       h('button', { class: 'scan', 'data-key': 'rescan', disabled: ui.busy.has('scan'), onclick: () => run('scan', 'Scanning', () => saver.call('rescan')) }, ui.busy.has('scan') ? spinner('rescan') : icon('rescan'), ui.busy.get('scan') ?? 'Rescan'),
-      h('button', { class: `all ${upToDate ? 'good' : 'primary'}`, 'data-key': 'all', disabled: ui.busy.has('all') || occupied || !all.count, onclick: backupAll }, icon(ui.busy.has('all') || all.count ? 'save' : 'ok'), h('span', { class: 'num' }, ui.busy.has('all') ? batchText(ui.progress) ?? ui.busy.get('all') : all.text))),
+      h('button', { class: `all ${upToDate ? 'good' : 'primary'}`, 'data-key': 'all', ...offWhileAway(ui.busy.has('all') || occupied || !all.count), onclick: backupAll }, icon(ui.busy.has('all') || all.count || current().away ? 'save' : 'ok'), h('span', { class: 'num' }, ui.busy.has('all') ? batchText(ui.progress) ?? ui.busy.get('all') : all.text))),
     current().warnings.map((w) => h('p', { class: 'warning' }, w)),
-    spaceWarnings(),
+    awayWarning() ?? spaceWarnings(),
     shown.length ? h('ul', { class: 'games', 'aria-label': title }, shown.map(gameRow)) : h('div', { class: 'empty' }, h('h2', {}, empty[0]), h('p', {}, empty[1])),
   ];
 }

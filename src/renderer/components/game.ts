@@ -3,11 +3,12 @@ import { backupToRestore, latestBackup, needsBackup } from '../../shared/labels.
 import { totalSize } from '../../shared/cleanup.ts';
 import type { GameView } from '../../shared/types.ts';
 import { addFolder, backup, viewBackups, viewLocation } from '../actions.ts';
+import { AWAY, offWhileAway } from './away.ts';
 import { openRestore } from '../dialogs/restore.ts';
 import { h, icon, spinner, startedAgo } from '../dom.ts';
 import type { Child } from '../dom.ts';
 import { ago, date, hasSaves, plural, size, unfinished } from '../format.ts';
-import { finishedAgo, ui } from '../state.ts';
+import { current, finishedAgo, ui } from '../state.ts';
 
 /** True when the last backup made here, on its own or by hand, no longer holds what was saved. */
 export const newestDamaged = (g: GameView) => g.backups.find((b) => b.reason !== 'imported')?.damaged === true;
@@ -16,11 +17,12 @@ export const newestDamaged = (g: GameView) => g.backups.find((b) => b.reason !==
 export function summary(g: GameView, inPage = false): Child[] {
   const own = latestBackup(g.backups);
   const relative = own ? ago(own.createdAt) : '';
-  const [state, text] = g.running ? ['running', 'Playing now, backs up when it closes'] : [g.status, {
+  const [state, text] = g.running ? ['running', g.status === 'away' ? 'Playing now' : 'Playing now, backs up when it closes'] : [g.status, {
     ok: () => (own ? `Backed up ${relative === date(own.createdAt) ? '' : relative}`.trim() : 'Same as a shared save'),
     changed: () => (newestDamaged(g) ? 'Newest backup is damaged' : 'Changed since last backup'),
     never: () => 'Not backed up yet',
-    none: () => (g.backups.some((b) => !b.damaged) ? 'No saves on this PC, backup available' : 'No saves found'),
+    away: () => AWAY,
+    none: () => (current().away ? 'No saves on this PC' : g.backups.some((b) => !b.damaged) ? 'No saves on this PC, backup available' : 'No saves found'),
   }[g.status]()];
   const count = plural(g.backups.length, 'backup');
   const links = inPage ? [] : [
@@ -65,6 +67,6 @@ export function buttons(g: GameView, inPage = false): HTMLElement {
   const done = locked ? null : finishedAgo(g.appid);
   const allDamaged = g.backups.every((b) => b.damaged);
   const restore = g.backups.length > 0 && h('button', { class: `do-restore ${!inPage && backupToRestore(g) ? 'rescue' : 'outline'}`, 'data-key': `restore-${g.appid}`, 'aria-label': `Restore ${g.name}`, disabled: locked || g.running || allDamaged, title: allDamaged ? 'Every backup of this game is damaged' : g.running && 'Close the game first', onclick: () => openRestore(g) }, icon('restore'), 'Restore');
-  const save = hasSaves(g) && h('button', { class: `do-backup ${inPage ? 'primary' : needsBackup(g) ? 'wanted' : ''} ${done !== null ? 'done' : ''}`, 'data-key': `backup-${g.appid}`, 'aria-label': `Back up ${g.name}`, disabled: locked || done !== null, onclick: () => backup(g) }, locked ? spinner() : done !== null ? startedAgo(icon('ok'), done) : icon('save'), busy ?? (done !== null ? 'Done' : 'Back up'));
+  const save = hasSaves(g) && h('button', { class: `do-backup ${inPage ? 'primary' : needsBackup(g) ? 'wanted' : ''} ${done !== null ? 'done' : ''}`, 'data-key': `backup-${g.appid}`, 'aria-label': `Back up ${g.name}`, ...offWhileAway(locked || done !== null), onclick: () => backup(g) }, locked ? spinner() : done !== null ? startedAgo(icon('ok'), done) : icon('save'), busy ?? (done !== null ? 'Done' : 'Back up'));
   return h('div', { class: inPage ? 'actions' : 'actions columns' }, restore, save);
 }

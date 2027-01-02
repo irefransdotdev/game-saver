@@ -16,7 +16,7 @@ import type { AppInfoMap } from '../steam/appinfo.ts';
 import type { LocationChecker, SaveSources } from './locate.ts';
 import type { ManifestOptions } from '../data/manifest.ts';
 import type { SettleOptions } from './watcher.ts';
-import type { Account, Action, AutoBackupResult, BackupAccounts, BackupAllResult, BackupResult, CheckResult, CheckState, CopyProgress, DamagedBackup, Drive, EmptyResult, Env, Game, GameRef, GameStatus, LibraryView, LocatedSaves, LocationPlan, LocationResult, Manifest, Move, OnProgress, Progress, Reason, RestorePreview, ScanStep, Settings, Snapshot, Stored, SystemAccess, TrashItem, TrashRef } from '../../shared/types.ts';
+import type { Account, Action, AutoBackupResult, Away, BackupAccounts, BackupAllResult, BackupResult, CheckResult, CheckState, CopyProgress, DamagedBackup, Drive, EmptyResult, Env, Game, GameRef, GameStatus, LibraryView, LocatedSaves, LocationPlan, LocationResult, Manifest, Move, OnProgress, Progress, Reason, RestorePreview, ScanStep, Settings, Snapshot, Stored, SystemAccess, TrashItem, TrashRef } from '../../shared/types.ts';
 import { errorCode, errorMessage } from '../../shared/errors.ts';
 import { latestBackup, needsBackup } from '../../shared/labels.ts';
 import { driveLow, keptBecause, totalSize } from '../../shared/cleanup.ts';
@@ -42,12 +42,15 @@ interface EngineEvents {
   'auto-backup': [AutoBackupResult];
   'saves-missing': [{ appid: number; name: string }];
   'backups-damaged': [DamagedBackup[]];
+  /** The backups can be reached again, and the list is up to date. */
+  'backups-back': [];
 }
 /** What is known about one game since the last check. */
 export interface GameState extends GameStatus { game: Game }
 type StepFn = (name: ScanStep, done?: number, total?: number | null) => void;
 interface Batch { index: number; count: number }
 
+const isDir = (dir: string) => fs.stat(dir).then((s) => s.isDirectory(), () => false);
 const exists = (file: string) => fs.access(file).then(() => true, (e) => errorCode(e) !== 'ENOENT');
 
 export class Engine extends EventEmitter<EngineEvents> {
@@ -72,6 +75,11 @@ export class Engine extends EventEmitter<EngineEvents> {
   /** What is being worked on right now. */
   activity: { action: Action; name: string } | null = null;
   settings: Settings = DEFAULTS;
+  /** Set while the backups cannot be reached. Nothing is backed up then, so no second set of backups is started by accident. */
+  away: Away | null = null;
+  #awayTimer?: NodeJS.Timeout;
+  #returning = false;
+  #pollMs: number;
   accounts: Account[] = [];
   // Known once init() has run.
   env!: Env & { steamPath: string };
@@ -86,6 +94,7 @@ export class Engine extends EventEmitter<EngineEvents> {
     this.sys = sys;
     this.manifestOptions = manifestOptions;
     this.settle = settle;
+    this.#pollMs = pollMs;
     this.watcher = new GameWatcher(() => sys.readRunningApps(this.#watched()), pollMs);
     this.watcher.on('started', () => this.emit('running'));
     this.watcher.on('exited', (id) => { this.emit('running'); this.#onExit(id); });
@@ -134,6 +143,54 @@ export class Engine extends EventEmitter<EngineEvents> {
     return run;
   }
 
+  // --- reaching the backups ---
+
+  async #look(): Promise<Away | null> {
+    const { backupDir, usedBackupDir } = this.settings;
+    if (!await fs.access(win.parse(backupDir).root).then(() => true, () => false)) return 'drive';
+    return usedBackupDir === backupDir && !await isDir(backupDir) ? 'folder' : null;
+  }
+
+  #setAway(away: Away | null): void {
+    if (away === this.away) return;
+    if (!away) this.#returning = true;
+    this.away = away;
+    clearInterval(this.#awayTimer);
+    if (!away) return;
+    this.#awayTimer = setInterval(() => { this.findBackups().catch(() => {}); }, this.#pollMs); // only while they are missing
+    this.#awayTimer.unref();
+    this.trash = [];
+    for (const [id, s] of this.games) {
+      if (!s.game.installPath && !s.files && !s.registry && !this.settings.customFolders[id]?.length) this.games.delete(id); // only known from its backups
+      else this.games.set(id, { ...s, backups: [], missing: false, status: s.status === 'none' ? 'none' : 'away' });
+    }
+    this.emit('changed');
+  }
+
+  /** Looks where the backups should be. When they are back, the list is read again. True when they can be reached. */
+  async findBackups(): Promise<boolean> {
+    const away = await this.#look();
+    if (away) this.#setAway(away);
+    else if (this.away) await (this.#finding ??= this.scan().finally(() => { this.#finding = null; }));
+    return !this.away;
+  }
+  #finding: Promise<void> | null = null;
+
+  /** Must be called before anything is written, as writing would make a missing folder again. */
+  async #assertReachable(): Promise<void> {
+    const away = await this.#look();
+    if (!away) return;
+    this.#setAway(away);
+    const { backupDir } = this.settings;
+    throw new Error(away === 'drive' ? `Drive ${win.parse(backupDir).root} is not available. Connect it or choose another backup location.`
+      : `Your backup folder ${backupDir} is missing. Put it back or choose where it is now.`);
+  }
+
+  async #noteUsed(): Promise<void> {
+    const { backupDir, usedBackupDir } = this.settings;
+    if (usedBackupDir !== backupDir) await this.#save({ usedBackupDir: backupDir });
+  }
+
   // --- games ---
 
   scan({ refreshDatabase = false, fresh = false }: { refreshDatabase?: boolean; fresh?: boolean } = {}): Promise<void> {
@@ -145,6 +202,7 @@ export class Engine extends EventEmitter<EngineEvents> {
 
   async #scan(database: ManifestOptions, step: StepFn): Promise<void> {
     step('library');
+    this.#setAway(await this.#look());
     const info = await readAppInfoInWorker(this.env.steamPath);
     const installed = await readInstalledGames(this.env.steamPath, info.apps);
     const known = await readRememberedIds(this.env.steamPath);
@@ -171,7 +229,9 @@ export class Engine extends EventEmitter<EngineEvents> {
     }
     this.games = next;
     await this.#readTrash();
+    if (!this.away && (this.trash.length || [...next.values()].some((s) => s.backups.length))) await this.#noteUsed();
     this.emit('changed');
+    if (this.#returning && !this.away) { this.#returning = false; this.emit('backups-back'); }
   }
 
   #sources(game: Game): SaveSources {
@@ -186,7 +246,7 @@ export class Engine extends EventEmitter<EngineEvents> {
   async #inspect(game: Game): Promise<GameState> {
     const located = await this.#locate(game);
     let snaps: Snapshot[] = [];
-    try { snaps = await listSnapshots(this.settings.backupDir, game); } catch { /* drive missing */ }
+    if (!this.away) try { snaps = await listSnapshots(this.settings.backupDir, game); } catch { /* drive missing */ }
     const has = located.files.some((f) => f.size > 0) || located.registry.length > 0;
     if (has) this.#missing.delete(game.appid);
     // Any snapshot counts: after restoring an older one, the saves match that one and not the newest.
@@ -199,7 +259,7 @@ export class Engine extends EventEmitter<EngineEvents> {
       files: located.files.length, registry: located.registry.length,
       bytes: located.files.reduce((n, f) => n + f.size, 0),
       folders: located.folders,
-      status: !has ? 'none' : alike.length ? 'ok' : snaps.some((s) => s.reason !== 'imported') ? 'changed' : 'never',
+      status: !has ? 'none' : this.away ? 'away' : alike.length ? 'ok' : snaps.some((s) => s.reason !== 'imported') ? 'changed' : 'never',
       steamCloud: Boolean(this.appinfo.get(game.appid)?.ufs?.quota),
       missing: this.#missing.has(game.appid),
       backups: snaps.map((s) => ({ id: s.id, createdAt: s.createdAt, reason: s.reason, pinned: s.pinned, bytes: s.totalBytes, files: s.files.length + s.registry.length, originalCreatedAt: s.originalCreatedAt, damaged: s.damaged === true })),
@@ -219,6 +279,7 @@ export class Engine extends EventEmitter<EngineEvents> {
 
   #refresh(): Promise<void> {
     return this.#locked(async () => {
+      await this.#assertReachable();
       for (const { game } of [...this.games.values()]) this.games.set(game.appid, await this.#inspect(game));
       this.emit('changed');
     });
@@ -227,6 +288,9 @@ export class Engine extends EventEmitter<EngineEvents> {
   isRunning(game: Game): boolean { return [game.appid, ...game.aliases].some((id) => this.watcher.running.has(id)); }
 
   async view(): Promise<LibraryView> {
+    const away = await this.#look(); // so the window never shows old facts about backups that are gone
+    if (away) this.#setAway(away);
+    else if (this.away) this.findBackups().catch(() => {}); // not awaited: it reads everything again
     let freeBytes: number | null = null;
     let totalBytes: number | null = null;
     try { const s = await fs.statfs(win.parse(this.settings.backupDir).root); freeBytes = s.bavail * s.bsize; totalBytes = s.blocks * s.bsize; } catch { /* drive missing */ }
@@ -237,7 +301,7 @@ export class Engine extends EventEmitter<EngineEvents> {
         ...s, appid: game.appid, name: game.name, installed: Boolean(game.installPath), running: this.isRunning(game),
         customFolders: this.settings.customFolders[game.appid] ?? [],
       })).sort((a, b) => a.name.localeCompare(b.name)),
-      settings: this.settings, freeBytes, totalBytes, trash: this.trash, warnings: this.warnings,
+      away: this.away, settings: this.settings, freeBytes, totalBytes, trash: this.trash, warnings: this.warnings,
       database: { games: this.manifest.total, checkedAt: this.manifest.checkedAt },
     };
   }
@@ -255,11 +319,14 @@ export class Engine extends EventEmitter<EngineEvents> {
     };
   }
 
-  #snapshot(game: Game, located: LocatedSaves, reason: Reason, batch?: Batch) {
-    return createSnapshot({
+  async #snapshot(game: Game, located: LocatedSaves, reason: Reason, batch?: Batch) {
+    await this.#assertReachable();
+    const result = await createSnapshot({
       backupDir: this.settings.backupDir, game, located, reason, keep: this.settings.keep,
       registry: this.sys.registry, parallel: reason === 'auto' ? 2 : 8, onProgress: this.#progress(game, 'backup', batch), accounts: this.accounts.map((a) => a.id),
     });
+    if (result.status === 'created') await this.#noteUsed();
+    return result;
   }
 
   /** `wanted` is asked once the game's turn in the queue has come; on false nothing is done. */
@@ -267,6 +334,7 @@ export class Engine extends EventEmitter<EngineEvents> {
     return this.#working('backup', this.games.get(appid)?.game.name ?? '', async () => {
       if (wanted && !await wanted()) return { status: 'unchanged', files: 0 };
       const { game } = this.#state(appid);
+      await this.#assertReachable();
       const located = reason === 'auto' ? await waitUntilSettled(() => this.#locate(game), this.settle) : await this.#locate(game);
       const result = await this.#snapshot(game, located, reason, batch);
       await this.#update(game);
@@ -293,19 +361,21 @@ export class Engine extends EventEmitter<EngineEvents> {
 
   /**
    * Backs up what was played while the app was closed. Games never backed up are left alone, so a whole library
-   * is not copied unasked, and games being played are left to the watcher.
+   * is not copied unasked, unless they closed while the backups could not be reached. Games being played are left to
+   * the watcher.
    */
   async catchUp(shouldStop: () => boolean = () => false): Promise<{ created: string[]; failed: BackupAllResult['failed'] }> {
     const created: string[] = [], failed: BackupAllResult['failed'] = [];
     const stop = () => shouldStop() || !this.settings.autoBackup;
-    const todo = [...this.games.values()].filter((s) => s.status === 'changed').map((s) => s.game).sort((a, b) => a.name.localeCompare(b.name));
+    const due = (s?: GameState) => s?.status === 'changed' || (s?.status === 'never' && Boolean(this.settings.owed?.includes(s.game.appid)));
+    const todo = [...this.games.values()].filter(due).map((s) => s.game).sort((a, b) => a.name.localeCompare(b.name));
     const count = todo.length;
     let shown = false;
     for (const [index, game] of todo.entries()) {
       if (stop()) break;
       // Asked inside the queue, as settings, saves and running games change while earlier jobs finish.
       const wanted = async () => {
-        if (stop() || this.games.get(game.appid)?.status !== 'changed') return false;
+        if (stop() || !due(this.games.get(game.appid))) return false;
         const now = await this.sys.readRunningApps(this.#watched()); // the watcher may not have looked yet
         if ([game.appid, ...game.aliases].some((id) => now.has(id))) return false;
         shown = true;
@@ -316,6 +386,7 @@ export class Engine extends EventEmitter<EngineEvents> {
       catch (e) { failed.push({ name: game.name, error: errorMessage(e) }); }
     }
     if (shown) this.emit('progress', { action: 'backup', done: count, total: count });
+    if (this.settings.owed?.length) await this.#locked(() => this.#save({ owed: this.settings.owed?.filter((id) => this.away !== null || this.games.get(id)?.status === 'never') }));
     return { created, failed };
   }
 
@@ -335,9 +406,20 @@ export class Engine extends EventEmitter<EngineEvents> {
     if (!this.settings.autoBackup) await this.#recheck(game).catch(() => {});
     else {
       try { this.emit('auto-backup', { name: game.name, ...(await this.backup(game.appid, 'auto')) }); }
-      catch (e) { this.emit('auto-backup', { name: game.name, status: 'failed', error: errorMessage(e) }); }
+      catch (e) {
+        if (await this.findBackups()) this.emit('auto-backup', { name: game.name, status: 'failed', error: errorMessage(e) });
+        else await this.#owe(game);
+      }
     }
     await this.#checkMissing(game).catch(() => {});
+  }
+
+  /** Says that a game could not be backed up, and remembers it for when the backups are back. Games without saves stay silent. */
+  async #owe(game: Game): Promise<void> {
+    await this.#recheck(game);
+    if (this.games.get(game.appid)?.status !== 'away') return;
+    await this.#locked(() => this.#save({ owed: [...new Set([...this.settings.owed ?? [], game.appid])] }));
+    this.emit('auto-backup', { name: game.name, status: 'away' });
   }
 
   /**
@@ -446,10 +528,10 @@ export class Engine extends EventEmitter<EngineEvents> {
   }
 
   async importFile(file: string): Promise<GameRef & { id: string }> {
-    const result = await this.#locked(() => importSnapshot({
+    const result = await this.#locked(async () => { await this.#assertReachable(); return importSnapshot({
       backupDir: this.settings.backupDir, file,
       nameFor: ({ appid, name }) => this.games.get(appid)?.game.name ?? cleanName(this.appinfo.get(appid)?.name || (this.manifest.games[appid]?.[0]?.name ?? name)),
-    }));
+    }); });
     await this.scan();
     return result;
   }
@@ -485,9 +567,8 @@ export class Engine extends EventEmitter<EngineEvents> {
   /** The queue is taken for one backup at a time, so a backup after closing a game does not wait for all the reading. */
   async #check(): Promise<CheckResult> {
     const { backupDir } = this.settings;
-    const root = win.parse(backupDir).root;
     const all = await this.#locked(async () => {
-      await fs.access(root).catch(() => { throw new Error(`Drive ${root} is not available. Connect it or choose another backup location.`); });
+      await this.#assertReachable();
       const found: Snapshot[] = [];
       for (const game of await listBackedUpGames(backupDir)) found.push(...await listSnapshots(backupDir, game));
       return found;
@@ -676,9 +757,9 @@ export class Engine extends EventEmitter<EngineEvents> {
         .some((p) => p.toLowerCase() === dir.toLowerCase() || isInside(dir.toLowerCase(), p.toLowerCase()));
       if (inside) throw new Error(`That folder is inside ${s.game.name}'s own files. Choose another one.`);
     }
-    let existing: Stored = { games: 0, snapshots: 0, bytes: 0 };
-    try { existing = await measureBackups(now); } catch { /* old drive is gone: nothing to move */ }
-    return { dir, from: now, ...existing };
+    const count = (at: string): Promise<Stored> => measureBackups(at).catch(() => ({ games: 0, snapshots: 0, bytes: 0 })); // old drive is gone: nothing to move
+    const away = await this.#look();
+    return { dir, from: now, away, found: await count(dir), ...await count(now) };
   }
 
   /** Switches location. With move, the old copies are removed only after every file is checked in the new place. */

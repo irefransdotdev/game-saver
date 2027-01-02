@@ -34,6 +34,7 @@ function trayStatus(): [icon: TrayIcon, text: string] {
   if (!state.ready) return ['busy', 'Starting'];
   const a = state.engine.activity;
   if (a) return ['busy', `${{ backup: 'Backing up', restore: 'Restoring', move: 'Moving', check: 'Checking the backups of' }[a.action]} ${a.name}`];
+  if (state.engine.away) return ['error', "Your backups can't be reached"];
   if (state.lastError) return ['error', state.lastError];
   if (!state.engine.settings.autoBackup) return ['paused', 'Auto backup paused'];
   const [name] = state.engine.playing();
@@ -44,6 +45,7 @@ const menuDate = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'nume
 
 /** e.g. "Last backup: Deadpool, Jan 1, 6:50 PM" */
 function lastBackup(): string {
+  if (state.ready && state.engine.away) return "Can't check backups right now";
   let best: { name: string; at: number } | null = null;
   for (const { game, backups } of state.engine.games.values()) {
     for (const b of backups) if (['manual', 'auto'].includes(b.reason) && !b.damaged && b.createdAt > (best?.at ?? 0)) best = { name: game.name, at: b.createdAt };
@@ -65,7 +67,7 @@ function trayMenu(icon: TrayIcon, text: string, backupText: string, all: ReturnT
     item('open', 'Open Game Saver', showWindow),
     ...(update.status === 'available' ? [item('import', `Update to ${update.version}`, () => { state.updates.install().catch((e) => notify('Game Saver', errorMessage(e), 'error')); })] : []),
     item('save', all.text, backupAllFromTray, state.ready && !state.engine.activity && all.count > 0),
-    item('folder', 'Open backups folder', () => openFolder(state.engine.settings.backupDir).catch((e) => notify('Game Saver', errorMessage(e), 'error')), state.ready),
+    item('folder', 'Open backups folder', () => openFolder(state.engine.settings.backupDir).catch((e) => notify('Game Saver', errorMessage(e), 'error')), state.ready && !state.engine.away),
     { type: 'separator' },
     item(on || !state.ready ? 'pause' : 'play', on || !state.ready ? 'Pause auto backup' : 'Resume auto backup',
       () => state.engine.updateSettings({ autoBackup: !on }).then(() => { updateTray(); send('changed'); }, (e) => notify('Could not change setting', errorMessage(e), 'error')), state.ready),
@@ -90,7 +92,8 @@ export function updateTray(): void {
 }
 
 async function backupAllFromTray(): Promise<void> {
-  const r = await state.engine.backupAll();
+  const r = await state.engine.backupAll().catch((e) => { notify('Backup failed', errorMessage(e), 'error'); return null; });
+  if (!r) return;
   if (r.failed.length) notify('Some backups failed', r.failed.map((f) => f.name).join(', '), 'error');
   else notify('Backup finished', `${r.created} backed up, ${r.unchanged} already up to date`);
 }

@@ -33,8 +33,13 @@ export function createEngine(): void {
     const { title, text, page } = damagedNotice(found);
     notify(title, text, 'error', page);
   });
+  state.engine.on('backups-back', () => {
+    state.lastError = null;
+    if (caughtUp) void catchUp(true).then(() => state.engine.quickLook()).catch(() => {}); // otherwise the start does it
+  });
   state.engine.on('auto-backup', (r) => {
     send('auto-backup', r);
+    if (r.status === 'away') { notify(`${r.name} was not backed up`, "Your backups can't be reached. Click to see why. It is backed up once they are back.", 'error', 'all'); return; }
     if (r.status === 'created') notify('Saves backed up', `${r.name}: ${r.files} ${r.files === 1 ? 'file' : 'files'}`);
     state.lastError = r.status === 'failed' ? `Backup failed for ${r.name}` : null;
     updateTray();
@@ -43,10 +48,10 @@ export function createEngine(): void {
 }
 
 /** One notification for the whole run, not one per game. */
-async function catchUp(): Promise<void> {
+async function catchUp(back = false): Promise<void> {
   try {
     const { created, failed } = await state.engine.catchUp(() => state.quitting);
-    if (created.length) { const { title, text } = catchUpNotice(created); notify(title, text); }
+    if (created.length) { const { title, text } = catchUpNotice(created, back); notify(title, text); }
     if (!failed.length) return;
     const names = listNames(failed.map((f) => f.name));
     state.lastError = `Backup failed for ${names}`;
@@ -59,7 +64,10 @@ async function catchUp(): Promise<void> {
 function rememberView(): void {
   clearTimeout(saveTimer);
   saveTimer = setTimeout(async () => {
-    try { if (state.ready) await saveLastView(app.getPath('userData'), app.getVersion(), state.engine.env.steamPath, await state.engine.view()); } catch { /* only makes the next start slower */ }
+    try {
+      const view = state.ready && await state.engine.view();
+      if (view && !view.away) await saveLastView(app.getPath('userData'), app.getVersion(), state.engine.env.steamPath, view);
+    } catch { /* only makes the next start slower */ }
   }, 1000);
 }
 

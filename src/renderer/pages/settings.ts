@@ -1,5 +1,6 @@
 import type { Progress, Settings } from '../../shared/types.ts';
 import { call, checkForUpdates, clearCache, installUpdate } from '../actions.ts';
+import { awayWarning, offWhileAway } from '../components/away.ts';
 import { changeLocation } from '../dialogs/location.ts';
 import { h, icon, inputOf, spinner } from '../dom.ts';
 import type { Child, Children } from '../dom.ts';
@@ -33,7 +34,7 @@ function checkRow(): HTMLElement {
     h('div', {}, h('strong', {}, 'Check backups'), h('div', { class: 'dim' }, help),
       !busy && last?.damaged.map((b) => h('div', { class: 'damagedline' }, h('span', {}, `${b.name}, ${date(b.createdAt)}`),
         current().games.some((g) => g.appid === b.appid && g.backups.some((x) => x.id === b.id)) && h('button', { class: 'link', 'data-key': `damaged-${b.appid}-${b.id}`, 'aria-label': `View ${b.name}`, onclick: () => go('game', b.appid) }, 'View game')))),
-    h('button', { 'data-key': 'check', disabled: Boolean(busy), onclick: () => run('check', 'Checking', () => saver.call('checkBackups')) },
+    h('button', { 'data-key': 'check', ...offWhileAway(Boolean(busy)), onclick: () => run('check', 'Checking', () => saver.call('checkBackups')) },
       busy && spinner(), h('span', { class: 'num' }, running ? checkingText(running.done, running.total) : busy ? 'Checking' : last ? 'Check again' : 'Check now')));
 }
 
@@ -43,9 +44,9 @@ export function settingsPage(): Children {
   const row = (id: string | null, title: string, help: string | Child[], control: HTMLElement) => h('div', { class: 'setting' }, h('div', {}, id ? h('label', { for: id }, title) : h('strong', {}, title), h('div', { class: 'dim' }, help)), control);
   const check = (id: string, key: 'autoBackup' | 'startWithWindows') => h('input', { type: 'checkbox', id, 'data-key': id, checked: s[key], onchange: (e) => update({ [key]: inputOf(e).checked }) });
   return [
-    h('h1', {}, 'Settings'),
+    h('h1', {}, 'Settings'), awayWarning(true),
     row(null, 'Backup location', [h('div', { class: 'path' }, s.backupDir), 'You can move your existing backups when you change this.'],
-      h('div', { class: 'actions' }, h('button', { 'data-key': 'open-dir', onclick: () => call('openBackupDir') }, 'Open folder'),
+      h('div', { class: 'actions' }, h('button', { 'data-key': 'open-dir', ...offWhileAway(), onclick: () => call('openBackupDir') }, 'Open folder'),
         h('button', { 'data-key': 'change-dir', disabled: ui.busy.has('settings'), onclick: changeLocation }, icon('folder'), 'Change location'))),
     row('auto', 'Auto backup when a game closes', 'Works while Game Saver is open or in the tray. Games you played while it was closed are backed up when it opens.', check('auto', 'autoBackup')),
     row('login', 'Start with Windows', 'Opens quietly in the tray when you sign in.', check('login', 'startWithWindows')),

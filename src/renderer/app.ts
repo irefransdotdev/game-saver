@@ -63,9 +63,13 @@ saver.on('saves-missing', ({ name }) => toast(`${name}: saves are missing`, true
 saver.on('auto-backup', (r) => {
   if (r.status === 'failed') { ui.progress = null; refresh(); }
   if (r.status === 'created') toast(`${r.name}: saves backed up`);
+  if (r.status === 'away') toast(`${r.name} was not backed up: your backups can't be reached`, true);
   if (r.status === 'failed') toast(`${r.name}: ${r.error}`, true);
 });
-setInterval(() => { if (ui.view?.ready && !dialog.open && !document.activeElement?.matches('[type=number]')) render(); }, 60000); // keeps "5 min ago" honest
+// Keeps "5 min ago" honest, and notices an unplugged backup drive.
+const look = () => { if (ui.view?.ready && !dialog.open && !document.activeElement?.matches('[type=number]')) refresh(); };
+setInterval(look, 60000);
+window.addEventListener('focus', look);
 
 onRender(render);
 render();

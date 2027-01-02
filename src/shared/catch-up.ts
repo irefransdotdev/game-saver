@@ -7,11 +7,12 @@ export function listNames(names: string[]): string {
   return shown.length > 1 ? `${shown.slice(0, -1).join(', ')} and ${shown.at(-1)}` : shown[0] ?? '';
 }
 
-export function catchUpNotice(names: string[]): { title: string; text: string } {
+/** back: the backups could not be reached for a while, instead of Game Saver being closed. */
+export function catchUpNotice(names: string[], back = false): { title: string; text: string } {
   const one = names.length === 1;
   return {
     title: `Caught up on ${names.length.toLocaleString()} ${one ? 'game' : 'games'}`,
-    text: `${listNames(names)} changed while Game Saver was closed. ${one ? 'Its' : 'Their'} saves are backed up now.`,
+    text: `${listNames(names)} changed while ${back ? "your backups couldn't be reached" : 'Game Saver was closed'}. ${one ? 'Its' : 'Their'} saves are backed up now.`,
   };
 }
 

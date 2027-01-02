@@ -2,6 +2,7 @@
 import { errorMessage } from '../../shared/errors.ts';
 import type { LocationPlan } from '../../shared/types.ts';
 import { dialog, h } from '../dom.ts';
+import type { Child } from '../dom.ts';
 import { plural, size } from '../format.ts';
 import { current, run, saver, toast } from '../state.ts';
 
@@ -11,7 +12,30 @@ export async function changeLocation(): Promise<void> {
   if (p) askLocation(p);
 }
 
+/** The backups cannot be reached, so there is nothing to move: either they are in the chosen folder, or it is a fresh start. */
+function askAway(p: LocationPlan): void {
+  const found = p.found.snapshots, path = (dir: string) => h('span', { class: 'path' }, dir);
+  const use = () => {
+    dialog.close();
+    run('settings', '', async () => { await saver.call('changeLocation', p.dir, false); toast(found ? `Now using ${p.dir}` : `New backups will go to ${p.dir}`); });
+  };
+  const button = (label: string, onclick: () => void, kind = '') => h('button', { class: kind, type: 'button', onclick }, label);
+  const cancel = button('Cancel', () => dialog.close()), again = button('Choose another', () => { dialog.close(); changeLocation(); });
+  const drive = p.from.slice(0, 2).toUpperCase();
+  const [title, facts, note, ...actions] = found
+    ? ['Use this folder?', [path(p.dir), `It has ${plural(found, 'backup')} of ${plural(p.found.games, 'game')} (${size(p.found.bytes)}).`],
+      h('p', { class: 'dim' }, 'Game Saver will use them from now on. Nothing is moved or copied.'), cancel, button('Use this folder', use, 'primary')] as const
+    : p.away === 'folder'
+      ? ['Start over in this folder?', [path(p.dir), 'There are no backups in it.'],
+        h('p', { class: 'caution' }, "Your old backups won't show in Game Saver unless you choose their folder again."), cancel, again, button('Start over here', use, 'primary')] as const
+      : ['Use another location?', [['From ', path(p.from)], ['To ', path(p.dir)]],
+        h('p', { class: 'caution' }, `Your backups on ${drive} can't be moved while it is not connected. They stay there, and won't show in Game Saver unless you change back.`), cancel, button('Use this location', use, 'primary')] as const;
+  dialog.replaceChildren(h('h2', { id: 'dialog-title' }, title), h('ul', {}, facts.map((f) => h('li', {}, ...(Array.isArray(f) ? f as Child[] : [f as Child])))), note, h('div', { class: 'actions' }, actions));
+  dialog.showModal();
+}
+
 export function askLocation(p: LocationPlan): void {
+  if (p.away) { askAway(p); return; }
   const change = (move: boolean) => {
     dialog.close();
     run('settings', '', async () => {

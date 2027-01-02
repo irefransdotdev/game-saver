@@ -56,9 +56,13 @@ const handlers: Handlers = {
   emptyTrash: (backups) => state.engine.emptyTrash(backups),
   hideWarning: (target) => state.engine.hideWarning(target),
   async updateSettings(patch) { await state.engine.updateSettings(patch); applyLoginItem(); updateTray(); },
+  findBackups: () => state.engine.findBackups(),
   async pickLocation() {
     const dir = await pickFolder('Choose where to keep your backups', state.engine.settings.backupDir);
-    return dir === null ? null : state.engine.planLocation(dir);
+    if (dir === null) return null;
+    const wasAway = state.engine.away !== null;
+    if (await state.engine.findBackups() && wasAway && dir.toLowerCase() === state.engine.settings.backupDir.toLowerCase()) return null; // put back with the folder picker
+    return state.engine.planLocation(dir);
   },
   changeLocation: (dir, move) => state.engine.changeLocation(dir, move),
   async addFolder(appid) {

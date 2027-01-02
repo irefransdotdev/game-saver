@@ -230,7 +230,7 @@ test('change location: moves and checks everything, merges, keeps unrelated file
   await put(path.join(s.backupDir, 'my notes.txt'), 'mine');
   const before = await s.snaps();
   const to = path.join(s.dir, 'New Place');
-  assert.deepEqual(await s.engine.planLocation(to), { dir: to, from: s.backupDir, games: 1, snapshots: 2, bytes: 7 });
+  assert.deepEqual(await s.engine.planLocation(to), { dir: to, from: s.backupDir, away: null, found: { games: 0, snapshots: 0, bytes: 0 }, games: 1, snapshots: 2, bytes: 7 });
   await fs.cp(path.dirname(before[0].dir), path.join(to, path.basename(path.dirname(before[0].dir))), { recursive: true }); // as if interrupted halfway
   const r = await s.engine.changeLocation(to, true);
   assert.deepEqual(r, { dir: to, moved: 2, leftovers: false });

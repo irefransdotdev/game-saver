@@ -111,6 +111,10 @@ export interface Settings {
   hiddenGameWarnings?: Record<number, number>;
   /** Set until the backup drive has room again. */
   hiddenDriveWarning?: boolean;
+  /** The location that is known to have held backups, so a folder that is gone can be told from one not made yet. */
+  usedBackupDir?: string;
+  /** Games that closed while the backups could not be reached and have no backup yet, by app ID. */
+  owed?: number[];
 }
 
 /** off: this copy cannot update itself. version: the newer one, when there is one. */
@@ -132,12 +136,16 @@ export interface BackupInfo {
   damaged: boolean;
 }
 
+/** Why the backups cannot be reached: the drive is not there, or only the folder is gone. */
+export type Away = 'drive' | 'folder';
+
 export interface GameStatus {
   files: number;
   registry: number;
   bytes: number;
   folders: SaveFolder[];
-  status: 'none' | 'ok' | 'changed' | 'never';
+  /** away: there are saves, but the backups cannot be reached, so it is not known if they are backed up. */
+  status: 'none' | 'ok' | 'changed' | 'never' | 'away';
   steamCloud: boolean;
   backups: BackupInfo[];
   /** The saves were gone when the game last closed, although there is a backup. */
@@ -165,6 +173,7 @@ export type TrashRef = Pick<TrashItem, 'appid' | 'id'>;
 export interface EmptyResult { deleted: number; bytes: number; failed: number; error: string }
 
 export interface LibraryView {
+  away: Away | null;
   trash: TrashItem[];
   /** The backup drive's size, null when it is not available. */
   totalBytes: number | null;
@@ -177,7 +186,7 @@ export interface LibraryView {
 
 export interface BackupResult { status: 'created' | 'unchanged' | 'empty'; files: number }
 export interface BackupAllResult { created: number; unchanged: number; empty: number; failed: { name: string; error: string }[] }
-export type AutoBackupResult = { name: string } & (BackupResult | { status: 'failed'; error: string });
+export type AutoBackupResult = { name: string } & (BackupResult | { status: 'failed'; error: string } | { status: 'away' });
 export interface BackupAccounts { sources: Account[]; targets: Account[]; active: number | null }
 
 export interface RestorePreview {
@@ -198,5 +207,6 @@ export interface CheckResult { checked: number; damaged: DamagedBackup[]; unread
 export interface CheckState { running: { done: number; total: number } | null; last: (CheckResult & { at: number }) | null }
 
 export interface Stored { games: number; snapshots: number; bytes: number }
-export interface LocationPlan extends Stored { dir: string; from: string }
+/** The counts are about the current location, found is about the chosen one. */
+export interface LocationPlan extends Stored { dir: string; from: string; away: Away | null; found: Stored }
 export interface LocationResult { dir: string; moved: number; leftovers: boolean }

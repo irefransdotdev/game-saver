@@ -65,7 +65,7 @@ export function finishedAgo(appid: number): number | null {
   return ms < SHOW_DONE ? ms : null;
 }
 function noteFinished(before: Ui['view'], after: ReadyView | StartingView): void {
-  if (!before?.ready || before.refreshing || !after.ready) return;
+  if (!before?.ready || before.refreshing || !after.ready || before.away || after.away) return; // backups that return are not new
   const newest = (v: ReadyView) => new Map(v.games.map((g) => [g.appid, g.backups.find((b) => b.reason === 'manual' || b.reason === 'auto')?.id]));
   const old = newest(before);
   const done = [...newest(after)].filter(([appid, id]) => id !== undefined && old.has(appid) && old.get(appid) !== id && after.games.some((g) => g.appid === appid && g.status === 'ok'));
