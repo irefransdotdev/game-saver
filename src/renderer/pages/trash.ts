@@ -1,16 +1,13 @@
 import { TRASH_DAYS, daysLeft, totalSize } from '../../shared/cleanup.ts';
 import type { TrashItem } from '../../shared/types.ts';
 import { awayWarning } from '../components/away.ts';
-import { askEmpty } from '../dialogs/cleanup.ts';
+import { askEmpty, recover } from '../dialogs/cleanup.ts';
 import { h, icon } from '../dom.ts';
 import type { Children } from '../dom.ts';
 import { REASONS, date, plural, size } from '../format.ts';
-import { current, run, saver, toast, ui } from '../state.ts';
+import { current, toast, ui } from '../state.ts';
 
-const recover = (b: TrashItem) => run(`trash-${b.appid}-${b.id}`, 'Recovering', async () => {
-  const r = await saver.call('recoverBackup', b.appid, b.id);
-  toast(r.pinned ? `${r.name}: backup recovered and pinned, so it is not removed automatically` : `${r.name}: backup recovered`);
-});
+const recovered = (r: { name: string; pinned: boolean }) => toast(r.pinned ? `${r.name}: backup recovered and pinned, so it is not removed automatically` : `${r.name}: backup recovered`);
 
 function row(b: TrashItem): HTMLElement {
   const left = b.deletedAt === null ? null : daysLeft(b.deletedAt);
@@ -18,7 +15,7 @@ function row(b: TrashItem): HTMLElement {
     h('div', { class: 'num' }, h('strong', {}, b.name), REASONS[b.reason] && h('span', { class: 'tag' }, REASONS[b.reason]), b.pinned && h('span', { class: 'tag' }, 'Pinned'), b.damaged && h('span', { class: 'tag bad' }, 'Damaged'),
       h('div', { class: 'dim' }, `Backup from ${date(b.createdAt)}, ${size(b.bytes)}`)),
     left !== null && h('span', { class: `num small ${left < 10 ? 'soon' : 'dim'}` }, `${plural(left, 'day')} left`),
-    h('button', { 'aria-label': `Recover backup of ${b.name} from ${date(b.createdAt)}`, 'data-key': `rec-${b.appid}-${b.id}`, disabled: ui.busy.has(`trash-${b.appid}-${b.id}`) || ui.busy.has('trash'), onclick: () => recover(b) }, icon('restore'), 'Recover'));
+    h('button', { 'aria-label': `Recover backup of ${b.name} from ${date(b.createdAt)}`, 'data-key': `rec-${b.appid}-${b.id}`, disabled: ui.busy.has(`trash-${b.appid}-${b.id}`) || ui.busy.has('trash'), onclick: () => recover(`trash-${b.appid}-${b.id}`, b, recovered) }, icon('restore'), 'Recover'));
 }
 
 export function trashPage(): Children {

@@ -76,7 +76,7 @@ test('space: the engine refuses the latest, pinned and unknown ids, and then del
   for (const ids of [[oldest.id, latest.id], [oldest.id, third.id], [oldest.id, 'nope'], []]) await assert.rejects(s.engine.deleteBackups(500, ids), /nothing was deleted/);
   await assert.rejects(s.engine.deleteBackups(999, [oldest.id]), /no longer in the list/);
   assert.deepEqual(await tree(s.backupDir), before);
-  assert.deepEqual(await s.engine.deleteBackups(500, [second.id, oldest.id, oldest.id]), { deleted: 2 });
+  assert.deepEqual(await s.engine.deleteBackups(500, [second.id, oldest.id, oldest.id]), { deleted: 2, inUse: [] });
   assert.deepEqual((await s.snaps()).map((x) => x.id), [latest.id, third.id]);
   assert.equal((await s.trashed()).length, 2);
 });

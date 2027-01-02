@@ -8,7 +8,7 @@ import { copyBackups, createSnapshot, gameFolder, getSnapshot, hashRegistry, imp
 import { isInside, isTooBroad, locateSaves, saveLocationChecker } from './locate.ts';
 import { DAMAGED, findProblem, isIntact, planRestore, restoreSnapshot } from './restore.ts';
 import { exportShare } from './share.ts';
-import { moveToTrash, purgeTrash, recoverFromTrash, removeTrashed, trashItems } from './trash.ts';
+import { FolderInUse, moveToTrash, purgeTrash, recoverFromTrash, removeTrashed, trashItems } from './trash.ts';
 import { cleanName, readInstalledGames, readRememberedIds, rememberedGames } from '../steam/library.ts';
 import * as system from '../system/windows.ts';
 import { GameWatcher, waitUntilSettled } from './watcher.ts';
@@ -689,7 +689,7 @@ export class Engine extends EventEmitter<EngineEvents> {
   }
 
   /** Moves backups to the Trash. Checked against what is on disk right now: one refused id and nothing moves. */
-  deleteBackups(appid: number, ids: string[]): Promise<{ deleted: number }> {
+  deleteBackups(appid: number, ids: string[]): Promise<{ deleted: number; inUse: string[] }> {
     return this.#locked(async () => {
       const { game } = this.#state(appid);
       const snaps = await listSnapshots(this.settings.backupDir, game);
@@ -698,8 +698,16 @@ export class Engine extends EventEmitter<EngineEvents> {
       if (!chosen.length || chosen.length !== wanted.size) throw new Error('Some of these backups no longer exist, so nothing was deleted.');
       if (chosen.some((s) => keptBecause(snaps, s))) throw new Error('Your latest backup and pinned backups are kept, so nothing was deleted.');
       let deleted = 0;
+      const inUse: string[] = [];
       try {
-        for (const s of [...chosen].reverse()) { await moveToTrash(this.settings.backupDir, s); deleted++; this.#forgetDamage(s); }
+        for (const s of [...chosen].reverse()) {
+          try { await moveToTrash(this.settings.backupDir, s); } catch (e) {
+            if (!(e instanceof FolderInUse)) throw e;
+            inUse.push(s.id); // the others can still go
+            continue;
+          }
+          deleted++; this.#forgetDamage(s);
+        }
       } catch (e) {
         const done = deleted ? `Only ${deleted} of ${chosen.length} backups were moved to the Trash` : 'Nothing was deleted';
         throw new Error(`${done}: ${errorMessage(e)}`, { cause: e });
@@ -707,7 +715,7 @@ export class Engine extends EventEmitter<EngineEvents> {
         await this.#readTrash();
         await this.#update(game);
       }
-      return { deleted };
+      return { deleted, inUse };
     });
   }
 
@@ -721,16 +729,21 @@ export class Engine extends EventEmitter<EngineEvents> {
   }
 
   /** Puts a backup back with its game. The current saves are not touched. */
-  async recoverBackup(appid: number, id: string): Promise<{ name: string; pinned: boolean }> {
+  async recoverBackup(appid: number, id: string): Promise<{ name: string; pinned: boolean } | 'in use'> {
     const result = await this.#locked(async () => {
       const found = (await listTrash(this.settings.backupDir)).find((s) => s.appid === appid && s.id === id);
       if (!found) throw new Error('That backup is no longer in the Trash.');
-      const pinned = await recoverFromTrash(this.settings.backupDir, found, this.settings.keep);
+      let pinned: boolean;
+      try { pinned = await recoverFromTrash(this.settings.backupDir, found, this.settings.keep); } catch (e) {
+        if (e instanceof FolderInUse) return null;
+        throw e;
+      }
       await this.#readTrash();
       const state = this.games.get(appid);
       if (state) await this.#update(state.game);
       return { name: state?.game.name ?? found.name, pinned, listed: Boolean(state) };
     });
+    if (!result) return 'in use';
     if (!result.listed) await this.scan(); // the game had vanished from the list
     return { name: result.name, pinned: result.pinned };
   }

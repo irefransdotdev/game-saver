@@ -263,7 +263,7 @@ test('a damaged backup can be deleted and recovered, even the only one, unless i
   await s.engine.checkBackups();
   await assert.rejects(s.engine.deleteBackups(500, [snap.id]), /pinned backups are kept/);
   await s.engine.pin(500, snap.id, false);
-  assert.deepEqual(await s.engine.deleteBackups(500, [snap.id]), { deleted: 1 });
+  assert.deepEqual(await s.engine.deleteBackups(500, [snap.id]), { deleted: 1, inUse: [] });
   assert.equal(s.state().backups.length, 0);
   assert.deepEqual([must(s.engine.checkState.last).checked, must(s.engine.checkState.last).damaged.length], [0, 0]);
   await s.engine.recoverBackup(500, s.engine.trash[0].id);

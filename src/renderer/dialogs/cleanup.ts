@@ -7,12 +7,32 @@ import { driveName } from '../components/space.ts';
 import { dialog, h, inputOf } from '../dom.ts';
 import { REASONS, date, plural, size } from '../format.ts';
 import { current, go, run, saver, toast } from '../state.ts';
+import { openInUse } from './in-use.ts';
 
 const title = (text: string) => h('h2', { id: 'dialog-title' }, text);
 const cancel = (text = 'Cancel') => h('button', { type: 'button', onclick: () => dialog.close() }, text);
 const show = () => { if (!dialog.open) dialog.showModal(); };
 
 const KEPT = { latest: 'Your latest backup is always kept', good: 'Your last good backup is always kept', pinned: 'Pinned. Unpin it first to delete it' };
+
+/** Moves them to the Trash. The ones that are open in another program are offered again. */
+function removeAll(g: GameView, list: BackupInfo[], done: (deleted: number) => void): void {
+  let left: BackupInfo[] = [];
+  void run(`game-${g.appid}`, 'Deleting', async () => {
+    const r = await saver.call('deleteBackups', g.appid, list.map((b) => b.id));
+    if (r.deleted) done(r.deleted);
+    left = list.filter((b) => r.inUse.includes(b.id));
+  }).then(() => { if (left.length) openInUse(g.name, left, 'delete', () => removeAll(g, left, done)); });
+}
+
+/** Takes a backup out of the Trash. */
+export function recover(key: string, b: TrashItem, done: (r: { name: string; pinned: boolean }) => void = () => {}): void {
+  let inUse = false;
+  void run(key, 'Recovering', async () => {
+    const r = await saver.call('recoverBackup', b.appid, b.id);
+    if (r === 'in use') inUse = true; else done(r);
+  }).then(() => { if (inUse) openInUse(b.name, [b], 'recover', () => recover(key, b, done)); });
+}
 
 export function openCleanup(g: GameView, heading = 'Free up space'): void {
   const picked = new Set<string>();
@@ -54,10 +74,7 @@ export function openCleanup(g: GameView, heading = 'Free up space'): void {
       h('p', { class: 'dim num' }, `${them[0]} to the Trash, where you can recover ${them[1]} for ${TRASH_DAYS} days. The ${size(totalSize(list))} is freed after that, or as soon as you empty it.${latestBackup(g.backups) ? ` Your ${newestDamaged(g.backups) ? 'last good' : 'latest'} backup is kept.` : ''}`),
       h('div', { class: 'actions' }, back, h('button', { class: 'danger', type: 'button', onclick: () => {
         dialog.close();
-        run(`game-${g.appid}`, 'Deleting', async () => {
-          const r = await saver.call('deleteBackups', g.appid, list.map((b) => b.id));
-          toast(`${plural(r.deleted, 'backup')} deleted`, false, { label: 'View', onclick: () => go('trash') });
-        });
+        removeAll(g, list, (count) => toast(`${plural(count, 'backup')} deleted`, false, { label: 'View', onclick: () => go('trash') }));
       } }, 'Confirm')));
     back.focus(); // pressing Enter by habit must not delete anything
   }
@@ -69,14 +86,10 @@ export function openCleanup(g: GameView, heading = 'Free up space'): void {
 
 /** Asks first, with a stronger warning when the damaged backups may be all that is left. */
 export function deleteDamaged(g: GameView, b: BackupInfo): void {
-  const remove = () => run(`game-${g.appid}`, 'Deleting', async () => {
-    await saver.call('deleteBackups', g.appid, [b.id]);
-    toast('Damaged backup moved to the Trash', false, { label: 'Undo', onclick: () => run(`game-${g.appid}`, 'Recovering', async () => {
-      const item = current().trash.find((t) => t.appid === g.appid && t.createdAt === b.createdAt); // its id may have changed on the way
-      if (!item) throw new Error('That backup is no longer in the Trash.');
-      await saver.call('recoverBackup', item.appid, item.id);
-    }) });
-  });
+  const remove = () => removeAll(g, [b], () => toast('Damaged backup moved to the Trash', false, { label: 'Undo', onclick: () => {
+    const item = current().trash.find((t) => t.appid === g.appid && t.createdAt === b.createdAt); // its id may have changed on the way
+    if (item) recover(`game-${g.appid}`, item); else toast('That backup is no longer in the Trash.', true);
+  } }));
   const back = cancel(), usable = usableFiles(b);
   dialog.replaceChildren(
     title('Delete this damaged backup?'),

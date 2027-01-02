@@ -34,8 +34,8 @@ export interface Api {
   checkGame(appid: number): CheckResult;
   updateSettings(patch: Partial<Settings>): void;
   /** Moves backups to the Trash. All or none are accepted: the latest and pinned ones are refused. */
-  deleteBackups(appid: number, ids: string[]): { deleted: number };
-  recoverBackup(appid: number, id: string): { name: string; pinned: boolean };
+  deleteBackups(appid: number, ids: string[]): { deleted: number; inUse: string[] };
+  recoverBackup(appid: number, id: string): { name: string; pinned: boolean } | 'in use';
   /** Deletes for good, and only the ones named. */
   emptyTrash(backups: TrashRef[]): EmptyResult;
   /** Hides a space warning, of one game by app ID or of the drive. */

@@ -3,6 +3,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { gameFolder, isRealDir, listSnapshots, listTrash, TRASH, writeJson } from './backup.ts';
 import { expired } from '../../shared/cleanup.ts';
+import { errorCode } from '../../shared/errors.ts';
 import type { Snapshot, SnapshotData, TrashItem } from '../../shared/types.ts';
 
 const win = path.win32;
@@ -21,6 +22,24 @@ async function freeId(dir: string, id: string): Promise<string> {
   return next;
 }
 
+/** The folder, or something in it, is open in another program. */
+export class FolderInUse extends Error {
+  constructor(cause: unknown) { super('The folder of this backup is open in another program. Close it and try again.', { cause }); }
+}
+
+/** Waits a moment for a virus scanner or the like to let go. If it cannot be moved, its snapshot.json is as it was. */
+async function move(snapshot: Snapshot, to: string): Promise<void> {
+  for (let attempt = 1; ; attempt++) {
+    try { await fs.rename(snapshot.dir, to); return; } catch (e) {
+      const inUse = ['EBUSY', 'EPERM', 'EACCES'].includes(errorCode(e));
+      if (inUse && attempt < 4) { await new Promise((r) => { setTimeout(r, 150 * attempt); }); continue; }
+      await rewrite(snapshot.dir, snapshot, {}).catch(() => {});
+      await fs.rmdir(win.dirname(to)).catch(() => {}); // only works when empty
+      throw inUse ? new FolderInUse(e) : e;
+    }
+  }
+}
+
 /** If this stops halfway, the backup is still an ordinary, working one: the date alone means nothing outside the Trash. */
 export async function moveToTrash(backupDir: string, snapshot: Snapshot, now = Date.now()): Promise<void> {
   const trash = win.join(backupDir, TRASH);
@@ -29,7 +48,7 @@ export async function moveToTrash(backupDir: string, snapshot: Snapshot, now = D
   if (!await isRealDir(trash) || !await isRealDir(gameDir)) throw new Error('The Trash folder is a link to somewhere else, so it is not used.');
   const id = await freeId(gameDir, snapshot.id);
   await rewrite(snapshot.dir, snapshot, { deletedAt: now });
-  await fs.rename(snapshot.dir, win.join(gameDir, id));
+  try { await move(snapshot, win.join(gameDir, id)); } catch (e) { await fs.rmdir(trash).catch(() => {}); throw e; }
 }
 
 /**
@@ -46,7 +65,7 @@ export async function recoverFromTrash(backupDir: string, snapshot: Snapshot, ke
   // Pinned before the move, so it is never in the game's folder without its protection.
   if (pin) await rewrite(snapshot.dir, snapshot, { pinned: true });
   const dir = win.join(gameDir, id);
-  await fs.rename(snapshot.dir, dir);
+  await move(snapshot, dir);
   // It is back already: a date that could not be removed means nothing outside the Trash.
   await rewrite(dir, snapshot, { deletedAt: undefined, ...(pin ? { pinned: true } : {}) }).catch(() => {});
   await removeEmpty(backupDir, win.dirname(snapshot.dir));

@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import test from 'node:test';
@@ -114,7 +116,7 @@ test('trash: recovering beyond the keep limit pins the backup, so the next prune
   const [, , oldest] = await s.snaps();
   await s.engine.deleteBackups(500, [oldest.id]);
   await s.play(); // three newer ones now
-  assert.equal((await s.engine.recoverBackup(500, oldest.id)).pinned, true);
+  assert.deepEqual(await s.engine.recoverBackup(500, oldest.id), { name: 'Test Game', pinned: true });
   await s.play();
   // Its old id may have been taken by a newer backup meanwhile, so it is found by its date.
   assert.equal(must((await s.snaps()).find((x) => x.createdAt === oldest.createdAt)).pinned, true);
@@ -125,8 +127,8 @@ test('trash: recovering the last one that fits is pinned too, and one with room 
   await s.play(); await s.play(); await s.play();
   const [, second, oldest] = await s.snaps();
   await s.engine.deleteBackups(500, [second.id, oldest.id]);
-  assert.equal((await s.engine.recoverBackup(500, second.id)).pinned, false); // one newer
-  assert.equal((await s.engine.recoverBackup(500, oldest.id)).pinned, true);  // two newer: the next backup would remove it
+  assert.deepEqual(await s.engine.recoverBackup(500, second.id), { name: 'Test Game', pinned: false }); // one newer
+  assert.deepEqual(await s.engine.recoverBackup(500, oldest.id), { name: 'Test Game', pinned: true });  // two newer: the next backup would remove it
   await s.play();
   assert.deepEqual([second.id, oldest.id].map((id) => s.state().backups.some((b) => b.id === id)), [true, true]);
 });
@@ -235,7 +237,36 @@ test('trash: a recovered damaged backup is not pinned, as it is never removed au
   await fs.writeFile(path.join(old.dir, 'files', 'winDocuments', 'Test Game', 'a.sav'), 'bad');
   await s.engine.checkBackups(); await s.play();
   await s.engine.deleteBackups(500, [old.id]);
-  assert.equal((await s.engine.recoverBackup(500, old.id)).pinned, false);
+  assert.deepEqual(await s.engine.recoverBackup(500, old.id), { name: 'Test Game', pinned: false });
   await s.play();
   assert.ok((await s.snaps()).some((b) => b.id === old.id && b.damaged));
+});
+
+test('trash: a backup open in another program stays as it was, and can be tried again', async (t) => {
+  const s = await setup(t);
+  await s.play(); await s.play(); await s.play();
+  const [, second, first] = await s.snaps();
+  /** Another program working in the folder, which stops Windows from moving it. */
+  const hold = async (dir: string) => {
+    const child = spawn(process.execPath, ['-e', 'console.log(1);setInterval(()=>{},1000)'], { cwd: dir });
+    const release = async () => { if (child.exitCode === null && child.signalCode === null) { child.kill(); await once(child, 'exit'); } };
+    t.after(release);
+    await once(child.stdout, 'data');
+    return release;
+  };
+  const before = await tree(first.dir);
+  let release = await hold(path.join(first.dir, 'files'));
+  assert.deepEqual(await s.engine.deleteBackups(500, [second.id, first.id]), { deleted: 1, inUse: [first.id] });
+  assert.deepEqual(await tree(first.dir), before);
+  assert.deepEqual((await s.trashed()).map((x) => x.id), [second.id]);
+  await release();
+  assert.deepEqual(await s.engine.deleteBackups(500, [first.id]), { deleted: 1, inUse: [] });
+
+  const gone = must((await s.trashed()).find((x) => x.id === first.id)), inTrash = await tree(gone.dir);
+  release = await hold(path.join(gone.dir, 'files'));
+  assert.equal(await s.engine.recoverBackup(500, first.id), 'in use');
+  assert.deepEqual(await tree(gone.dir), inTrash);
+  await release();
+  assert.deepEqual(await s.engine.recoverBackup(500, first.id), { name: 'Test Game', pinned: false });
+  assert.equal((await s.snaps()).length, 2);
 });
