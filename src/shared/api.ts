@@ -51,6 +51,8 @@ export interface Api {
   addFolder(appid: number): boolean;
   removeFolder(appid: number, folder: string): void;
   openSaveFolder(appid: number, index: number): void;
+  /** Opens the folder the game is installed in. */
+  openGameFolder(appid: number): void;
   openBackup(appid: number, id: string): void;
   /** Opens the folder that holds all backups of one game. */
   openBackups(appid: number): void;

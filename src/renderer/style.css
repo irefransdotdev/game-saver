@@ -116,6 +116,7 @@ button:is(.done, .good):disabled { opacity: 1; }
 .do-restore:only-child { grid-column: 2; } /* with nothing to back up, it takes that place */
 /* Icon under the status dot, text under the status text. */
 button.link.locate { padding: 2px 6px; margin: 3px 0 0 -8px; gap: 5px; font-size: 13px; }
+button.link.below { margin: 2px 0 0 -8px; } /* its icon lines up with the text above */
 /* Quiet links, as grey as the text around them until pointed at: they are on every row. */
 button.link.soft { padding: 0; border-radius: 2px; font-size: 13px; color: var(--dim); text-decoration: underline; text-decoration-color: #98a3b34d; text-underline-offset: 3px; }
 button.link.soft:is(:hover, :focus-visible) { background: none; color: var(--accent); text-decoration-color: currentColor; }

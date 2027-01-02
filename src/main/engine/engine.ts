@@ -305,7 +305,7 @@ export class Engine extends EventEmitter<EngineEvents> {
     if (this.settings.hiddenDriveWarning && freeBytes !== null && !driveLow(freeBytes, totalBytes)) this.#locked(() => this.#save({ hiddenDriveWarning: false })).catch(() => {});
     return {
       games: [...this.games.values()].map(({ game, ...s }) => ({
-        ...s, appid: game.appid, name: game.name, installed: Boolean(game.installPath), running: this.isRunning(game),
+        ...s, appid: game.appid, name: game.name, installed: Boolean(game.installPath), installPath: game.installPath, running: this.isRunning(game),
         customFolders: this.settings.customFolders[game.appid] ?? [],
       })).sort((a, b) => a.name.localeCompare(b.name)),
       away: this.away, settings: this.settings, freeBytes, totalBytes, trash: this.trash, warnings: this.warnings,

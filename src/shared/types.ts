@@ -165,6 +165,8 @@ export interface GameStatus {
 
 export interface GameView extends GameStatus, GameRef {
   installed: boolean;
+  /** Where the game itself is, null when it is not installed. */
+  installPath: string | null;
   running: boolean;
   customFolders: string[];
 }

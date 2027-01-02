@@ -79,6 +79,7 @@ const handlers: Handlers = {
   },
   removeFolder: (appid, folder) => state.engine.removeFolder(appid, folder),
   async openSaveFolder(appid, index) { await openFolder(state.engine.games.get(appid)?.folders[index]?.path); },
+  async openGameFolder(appid) { await openFolder(state.engine.games.get(appid)?.game.installPath ?? undefined); },
   async openBackup(appid, id) { await openFolder(await state.engine.snapshotDir(appid, id)); },
   async openBackups(appid) { await openFolder(await state.engine.backupsDir(appid)); },
   async openBackupDir() { await openFolder(state.engine.settings.backupDir); },
