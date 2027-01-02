@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
 import path from 'node:path';
 import test from 'node:test';
 import { fromPortable, isSafeRegistryKey, isTooBroad, locateSaves, rootsFor, toPortable } from '../src/main/engine/locate.ts';
@@ -69,6 +70,93 @@ test('saves kept outside the official folder are found, and only for the right g
   assert.deepEqual(rels(await locateSaves(primal, env)), ['cpySaves/UPLAY/1.save']);
   assert.deepEqual(rels(await locateSaves(rdr, env)), ['roaming/.1911/Red Dead Redemption/profile/RDR2SAVE0.SAV']);
   assert.deepEqual(rels(await locateSaves(other, env)), ['roaming/GSE Saves/7/remote/a.sav']);
+});
+
+test('saves of a replaced Ubisoft loader are found by what the loader says', async (t) => {
+  const { env } = await makeWorld(t);
+  const loader = Buffer.concat(['\\uPlay\\', 'CODEX\\', 'UnnamedGame'].map((s) => Buffer.from(`${s}\0`, 'utf16le')));
+  const saves = path.join(env.publicDir, 'Documents', 'uPlay', 'CODEX', 'Saves');
+  await put(path.join(saves, 'UnnamedGame', '0x1.sav')); await put(path.join(saves, 'Named', '0x1.sav'));
+  const unnamed = await installGame(env, 911400, 'Creed', 'Creed'), named = await installGame(env, 8, 'N', 'N');
+  const official = await installGame(env, 9, 'O', 'O'), escape = await installGame(env, 10, 'E', 'E');
+  for (const g of [unnamed, named, escape]) await fs.writeFile(path.join(g.installPath, 'uplay_r1_loader64.dll'), loader);
+  await put(path.join(official.installPath, 'uplay_r1_loader64.dll'), 'the real one');
+  await put(path.join(named.installPath, 'CODEX.ini'), '[Settings]\r\nGameName="Named"\r\n');
+  await put(path.join(escape.installPath, 'CODEX.ini'), '[Settings]\r\nGameName=..\\UnnamedGame\r\n');
+  assert.deepEqual(rels(await locateSaves(unnamed, env)), ['public/Documents/uPlay/CODEX/Saves/UnnamedGame/0x1.sav']);
+  assert.deepEqual(rels(await locateSaves(named, env)), ['public/Documents/uPlay/CODEX/Saves/Named/0x1.sav']);
+  for (const g of [official, escape]) assert.deepEqual(rels(await locateSaves(g, env)), []);
+  await put(path.join(env.publicDir, 'Documents', 'Steam', 'CODEX', '9', 'achievements.ini'));
+  await put(path.join(env.publicDir, 'Documents', 'Steam', 'RUNE', '9', 'remote', 'a.sav'));
+  assert.deepEqual(rels(await locateSaves(official, env)), ['public/Documents/Steam/RUNE/9/remote/a.sav']);
+});
+
+test('folders named by app ID are found, without the achievements next to the saves', async (t) => {
+  const { env } = await makeWorld(t);
+  const game = await installGame(env, 77, 'G', 'G');
+  const pub = path.join(env.publicDir, 'Documents');
+  const places = [
+    [env.roaming, 'SmartSteamEmu'], [env.roaming, 'EMPRESS'], [env.roaming, 'EMPRESS', 'remote'], [pub, 'EMPRESS'], [env.documents, 'SKIDROW'],
+    [env.localAppData, 'SKIDROW'], [env.documents, 'Steam', 'TENOKE'], [env.programData, 'Steam', 'RLD!'], [pub, 'CPY_SAVES'],
+  ].map((p) => path.join(...p));
+  for (const dir of places) for (const f of ['stats/achievements.ini', 'SteamEmu/UserStats/achiev.ini', 'User/Achievements.ini', 'User/stats.bin', 'remote/77/achievements.json', 'playtime.txt']) await put(path.join(dir, '77', f));
+  await put(path.join(env.roaming, 'Steam', 'CODEX', '77', 'achievements.ini'));
+  assert.deepEqual(rels(await locateSaves(game, env)), []); // nothing here is a save
+  for (const dir of places) {
+    const save = await put(path.join(dir, '77', 'storage', 'slot1.sav')); await put(path.join(dir, '78', 'other.sav'));
+    assert.deepEqual((await locateSaves(game, env)).files.map((f) => f.abs), [save]);
+    await fs.rm(save);
+  }
+  const codex = await put(path.join(env.roaming, 'Steam', 'CODEX', '77', 'remote', 'a.sav'));
+  assert.deepEqual((await locateSaves(game, env)).files.map((f) => f.abs), [codex]);
+});
+
+test('a save folder moved by the settings in the game is followed', async (t) => {
+  const { env } = await makeWorld(t);
+  const game = await installGame(env, 78, 'G', 'G');
+  const bin = path.join(game.installPath, 'Engine', 'Binaries', 'Win64'), ini = path.join(bin, 'steam_settings', 'configs.user.ini');
+  const found = async () => (await locateSaves(game, env)).files.map((f) => f.abs);
+  const local = await put(path.join(bin, 'my saves', '78', 'remote', 'a.sav')); await put(path.join(bin, 'my saves', 'readme.txt'));
+  const named = await put(path.join(env.roaming, 'Other Saves', '78', 'remote', 'b.sav'));
+  await put(ini, '[user::general]\r\nlocal_save_path=./wrong\r\n[user::saves]\r\n# local_save_path=./no\r\nlocal_save_path=./my saves\r\n');
+  assert.deepEqual(await found(), [local]);
+  await put(ini, '[user::saves]\nlocal_save_path=\nsaves_folder_name=Other Saves\n');
+  assert.deepEqual(await found(), [named]);
+  await put(ini, '[user::saves]\nsaves_folder_name=..\n');
+  assert.deepEqual(await found(), []);
+  await put(path.join(bin, 'local_save.txt'), 'my saves\r\n');
+  assert.deepEqual(await found(), [local]);
+});
+
+test('saves that Windows moved out of Program Files are found', async (t) => {
+  const { env } = await makeWorld(t);
+  const drive = path.parse(env.winDir).root, installPath = path.join(drive, 'Program Files (x86)', 'Game Saver test', 'Old');
+  const game = { appid: 79, name: 'Old', installPath, library: null, aliases: [] };
+  const store = path.join(env.localAppData, 'VirtualStore', 'Program Files (x86)', 'Game Saver test', 'Old');
+  const save = await put(path.join(store, 'save1.sav')); await put(path.join(store, 'old.log'));
+  const r = await locateSaves(game, env, { manifest: entry(['<base>/*.sav']) });
+  assert.deepEqual(r.files.map((f) => [f.abs, f.root]), [[save, 'localAppData']]);
+  assert.deepEqual((await locateSaves({ ...game, installPath: null }, env, { manifest: entry(['<base>/*.sav']) })).files, []);
+});
+
+test('Unity games say themselves where they save', async (t) => {
+  const { env } = await makeWorld(t);
+  const game = await installGame(env, 80, 'G', 'G');
+  const key = 'HKEY_CURRENT_USER\\Software\\Tiny: Studio\\My Game';
+  const registry = { exists: async (k: string) => k === key, export: async () => {}, import: async () => {} };
+  await put(path.join(game.installPath, 'G_Data', 'app.info'), 'Tiny: Studio\nMy Game');
+  const dir = path.join(env.localLow, 'Tiny_ Studio', 'My Game');
+  await put(path.join(dir, 'Player.log')); await put(path.join(dir, 'Unity', 'id', 'Analytics', 'values'));
+  assert.deepEqual(await locateSaves(game, env, { registry }).then((r) => [r.files, r.registry]), [[], []]); // the registry alone may be settings
+  const save = await put(path.join(dir, 'save.dat'));
+  const r = await locateSaves(game, env, { registry });
+  assert.deepEqual([r.files.map((f) => f.abs), r.registry, r.folders[0].sources], [[save], [key], ['Game files']]);
+  assert.deepEqual((await locateSaves(game, env, { registry, manifest: entry(['<winDocuments>/G']) })).files, []); // the database knows better
+  await fs.rm(save);
+  assert.deepEqual((await locateSaves(game, env, { registry, custom: [key] })).registry, [key]); // chosen by the user
+  await put(path.join(game.installPath, 'G_Data', 'app.info'), 'Microsoft\n..');
+  await put(path.join(env.localLow, 'Microsoft', 'x.sav'));
+  assert.deepEqual((await locateSaves(game, env, { registry })).files, []);
 });
 
 test('broad rules are refused', async (t) => {
