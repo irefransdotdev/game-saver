@@ -57,6 +57,15 @@ input::placeholder { color: var(--dim); opacity: 1; }
 
 .warning { border: 1px solid #6b5426; background: #2c2515; color: #f6d79b; border-radius: 6px; padding: 10px 12px; margin-bottom: 12px; }
 
+/* Solid buttons, so the warning's color never shows through. */
+.warning.ask { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; justify-content: space-between; }
+.warning.ask > span { flex: 1 1 260px; }
+.warning.ask button { background: var(--warn); border-color: var(--warn); color: #231a06; font-weight: 600; }
+.warning.ask button:hover:not(:disabled) { background: #ffcd78; border-color: #ffcd78; }
+.warning.ask button.quiet { background: var(--raised); border-color: #3a4656; color: var(--text); font-weight: 400; }
+.warning.ask button.quiet:hover:not(:disabled) { background: #2e3846; }
+button.link + .warning { margin-top: 12px; }
+
 .games { list-style: none; margin: 0 -10px; padding: 0; display: grid; gap: 6px; } /* pictures line up with the search box */
 .game { display: grid; grid-template-columns: 124px minmax(0, 1fr) auto; gap: 16px; align-items: center; padding: 10px; border-radius: 8px; }
 .game:hover { background: var(--panel); }
@@ -109,6 +118,8 @@ section > header { display: flex; align-items: center; justify-content: space-be
 .rows li > :first-child { flex: 1 1 260px; min-width: 0; }
 .path { font-family: "Cascadia Mono", Consolas, monospace; font-size: 12.5px; overflow-wrap: anywhere; user-select: text; }
 .tag { color: var(--dim); border: 1px solid var(--line); border-radius: 4px; padding: 0 6px; font-size: 12px; margin-left: 8px; white-space: nowrap; }
+.tag.latest { color: var(--ok); border-color: #2b6b45; background: #163322; }
+.tag.bad { color: var(--bad); border-color: #7d3f3a; }
 
 .empty { padding: 56px 16px; text-align: center; color: var(--dim); }
 .empty h2 { color: var(--text); margin-bottom: 6px; }

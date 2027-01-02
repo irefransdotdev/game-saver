@@ -22,7 +22,7 @@ export function summary(g: GameView, detail = false): Child[] {
   const facts = [
     own && h('time', { datetime: new Date(own.createdAt).toISOString(), title: 'Last backup' }, date(own.createdAt)),
     hasSaves(g) && h('span', {}, detail ? `${size(g.bytes)} in ${plural(g.files, 'file')}` : size(g.bytes)),
-    g.backups.length > 0 && h('span', {}, detail ? count : h('button', { class: 'link soft', 'data-key': `backups-${g.appid}`, 'aria-label': `View ${count} of ${g.name}`, onclick: () => viewBackups(g) }, count)),
+    g.backups.length > 0 && h('span', {}, detail ? count : h('button', { class: 'link soft', 'data-key': `backups-${g.appid}`, 'aria-label': `Open the folder with ${count} of ${g.name}`, onclick: () => viewBackups(g) }, count)),
   ].filter(Boolean);
   return [h('div', { class: `state ${state}` }, text), facts.length > 0 && h('div', { class: 'facts num' }, facts)];
 }

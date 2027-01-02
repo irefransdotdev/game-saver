@@ -62,6 +62,8 @@ export interface SnapshotData extends GameRef {
   accounts?: number[];
   /** When a shared save was first backed up by the person who shared it. */
   originalCreatedAt?: number;
+  /** Set when a check found stored files missing or changed. */
+  damaged?: boolean;
 }
 
 export interface Snapshot extends SnapshotData { id: string; dir: string }
@@ -121,6 +123,7 @@ export interface BackupInfo {
   bytes: number;
   files: number;
   originalCreatedAt?: number;
+  damaged: boolean;
 }
 
 export interface GameStatus {

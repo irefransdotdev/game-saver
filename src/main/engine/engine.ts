@@ -3,7 +3,7 @@ import { EventEmitter } from 'node:events';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { filesOfAccount, listAccounts, mentionsAccount, snapshotAccounts } from '../steam/accounts.ts';
-import { copyBackups, createSnapshot, getSnapshot, hashRegistry, importSnapshot, listBackedUpGames, listSnapshots, looksUnchanged, measureBackups, sameRegistry, setPinned, writeJson } from './backup.ts';
+import { copyBackups, createSnapshot, gameFolder, getSnapshot, hashRegistry, importSnapshot, listBackedUpGames, listSnapshots, looksUnchanged, measureBackups, sameRegistry, setPinned, writeJson } from './backup.ts';
 import { isInside, isTooBroad, locateSaves, saveLocationChecker } from './locate.ts';
 import { planRestore, restoreSnapshot } from './restore.ts';
 import { exportShare } from './share.ts';
@@ -179,7 +179,7 @@ export class Engine extends EventEmitter<EngineEvents> {
       folders: located.folders,
       status: !has ? 'none' : alike.length ? 'ok' : snaps.some((s) => s.reason !== 'imported') ? 'changed' : 'never',
       steamCloud: Boolean(this.appinfo.get(game.appid)?.ufs?.quota),
-      backups: snaps.map((s) => ({ id: s.id, createdAt: s.createdAt, reason: s.reason, pinned: s.pinned, bytes: s.totalBytes, files: s.files.length + s.registry.length, originalCreatedAt: s.originalCreatedAt })),
+      backups: snaps.map((s) => ({ id: s.id, createdAt: s.createdAt, reason: s.reason, pinned: s.pinned, bytes: s.totalBytes, files: s.files.length + s.registry.length, originalCreatedAt: s.originalCreatedAt, damaged: s.damaged === true })),
     };
   }
 
@@ -386,6 +386,8 @@ export class Engine extends EventEmitter<EngineEvents> {
   }
 
   async snapshotDir(appid: number, id: string): Promise<string> { return (await getSnapshot(this.settings.backupDir, this.#state(appid).game, id)).dir; }
+
+  async backupsDir(appid: number): Promise<string> { return gameFolder(this.settings.backupDir, this.#state(appid).game); }
 
   // --- settings ---
 

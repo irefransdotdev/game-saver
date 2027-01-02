@@ -52,7 +52,7 @@ const listDirs = async (dir: string): Promise<string[]> => {
 };
 
 /** The game's backup folder is found by app ID, so a renamed game keeps its history. */
-async function gameFolder(backupDir: string, game: GameRef): Promise<string> {
+export async function gameFolder(backupDir: string, game: GameRef): Promise<string> {
   const found = (await listDirs(backupDir)).find((n) => n.endsWith(`[${game.appid}]`));
   return win.join(backupDir, found ?? `${safeFolderName(game.name)} [${game.appid}]`);
 }

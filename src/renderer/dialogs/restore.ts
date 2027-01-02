@@ -1,5 +1,6 @@
 // Choosing a backup to restore, and confirming before anything is overwritten.
 import { errorMessage } from '../../shared/errors.ts';
+import { latestBackup } from '../../shared/labels.ts';
 import type { GameView, Move, RestorePreview } from '../../shared/types.ts';
 import { dialog, field, h, options } from '../dom.ts';
 import { REASONS, date, person, plural, size } from '../format.ts';
@@ -59,7 +60,10 @@ export function openRestore(g: GameView, chosen = g.backups[0].id): void {
   }
 
   const select = h('select', { id: 'restore-pick', onchange: () => pick(select.value) },
-    options(g.backups.map((b): [string, string] => [b.id, `${date(b.createdAt)}, ${size(b.bytes)}${REASONS[b.reason] ? ` (${REASONS[b.reason]?.toLowerCase()})` : ''}`]), chosen));
+    options(g.backups.map((b): [string, string] => {
+      const tags = [b === latestBackup(g.backups) && 'latest', REASONS[b.reason]?.toLowerCase()].filter(Boolean).join(', ');
+      return [b.id, `${date(b.createdAt)}, ${size(b.bytes)}${tags && ` (${tags})`}`];
+    }), chosen));
   function restore(): void {
     const id = select.value, m = move();
     dialog.close();
