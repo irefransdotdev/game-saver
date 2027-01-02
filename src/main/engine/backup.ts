@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { snapshotAccounts } from '../steam/accounts.ts';
 import { importShare } from './share.ts';
-import type { GameRef, LocatedSaves, OnProgress, PortablePath, Reason, RegistryAccess, Snapshot, SnapshotData, Stored, StoredFile, StoredKey } from '../../shared/types.ts';
+import type { GameRef, LocatedSaves, OnProgress, PortablePath, Problem, Reason, RegistryAccess, Snapshot, SnapshotData, Stored, StoredFile, StoredKey } from '../../shared/types.ts';
 import { errorCode } from '../../shared/errors.ts';
 
 const win = path.win32;
@@ -384,7 +384,7 @@ export async function setPinned(backupDir: string, game: GameRef, id: string, pi
   await writeJson(win.join(dir, 'snapshot.json'), { ...data, pinned: Boolean(pinned) });
 }
 
-export async function setDamaged(backupDir: string, game: GameRef, id: string, damaged: boolean): Promise<void> {
+export async function setDamaged(backupDir: string, game: GameRef, id: string, problem: Problem | null): Promise<void> {
   const { id: _, dir, ...data } = await getSnapshot(backupDir, game, id);
-  await writeJson(win.join(dir, 'snapshot.json'), { ...data, damaged: damaged || undefined }); // undefined is left out
+  await writeJson(win.join(dir, 'snapshot.json'), { ...data, damaged: problem ? true : undefined, problem: problem ?? undefined }); // undefined is left out
 }

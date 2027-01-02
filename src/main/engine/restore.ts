@@ -4,7 +4,7 @@ import { hashFile, pool } from './backup.ts';
 import { retarget } from '../steam/accounts.ts';
 import { fromPortable, isSafeRegistryKey, rootsFor, toPortable } from './locate.ts';
 import type { LocationChecker } from './locate.ts';
-import type { Env, Game, Move, OnProgress, PortablePath, RegistryAccess, Snapshot, StoredFile } from '../../shared/types.ts';
+import type { Env, Game, Move, OnProgress, PortablePath, Problem, RegistryAccess, Snapshot, StoredFile } from '../../shared/types.ts';
 import { errorCode, errorMessage } from '../../shared/errors.ts';
 
 const win = path.win32;
@@ -37,6 +37,15 @@ export async function planRestore(snapshot: Snapshot, game: Game, env: Env, { mo
   return files;
 }
 
+/** A .reg file can write anywhere, so every section must belong to the recorded key. */
+async function staysInKey(file: string, key: string): Promise<boolean> {
+  const allowed = key.replace(/^HKCU\\/i, 'HKEY_CURRENT_USER\\').toLowerCase();
+  return [...(await fs.readFile(file, 'utf16le')).matchAll(/^\[(.+)\]\r?$/gm)].every(([, section]) => {
+    const s = section.toLowerCase();
+    return s === allowed || s.startsWith(`${allowed}\\`);
+  });
+}
+
 /**
  * Reads a backup's stored copies. False when one is missing or no longer holds what was saved.
  * Throws when a copy cannot be read and nothing else is wrong, as that says nothing about the backup.
@@ -52,32 +61,43 @@ export async function isIntact(snapshot: Snapshot): Promise<boolean> {
   for (const r of snapshot.registry) {
     await attempt(async () => {
       const file = win.join(snapshot.dir, 'registry', r.file);
-      if (await hashFile(file) !== r.sha256) return false;
-      // A .reg file can write anywhere, so every section must belong to the recorded key.
-      const allowed = r.key.replace(/^HKCU\\/i, 'HKEY_CURRENT_USER\\').toLowerCase();
-      return [...(await fs.readFile(file, 'utf16le')).matchAll(/^\[(.+)\]\r?$/gm)].every(([, section]) => {
-        const s = section.toLowerCase();
-        return s === allowed || s.startsWith(`${allowed}\\`);
-      });
+      return await hashFile(file) === r.sha256 && await staysInKey(file, r.key);
     });
   }
   if (intact && unread !== undefined) throw unread;
   return intact;
 }
 
-/** A quick look that opens no file: false when a stored copy is gone or has another size. What cannot be seen is not called damage. */
-export async function looksWhole(snapshot: Snapshot): Promise<boolean> {
-  const stored = [
-    ...snapshot.files.map((f) => ({ file: win.join(snapshot.dir, 'files', f.root, ...f.rel.split('/')), size: f.size })),
-    ...snapshot.registry.map((r) => ({ file: win.join(snapshot.dir, 'registry', r.file), size: null })),
-  ];
-  let whole = true;
-  await pool(stored, async ({ file, size }) => {
-    if (!whole) return;
-    try { const s = await fs.stat(file); if (s.isFile() && size !== null && s.size !== size) whole = false; }
-    catch (e) { if (errorCode(e) === 'ENOENT') whole = false; }
+/**
+ * Lists what is wrong with a backup's stored copies, or null. Without contents only names and sizes are looked at, which
+ * is quick. Throws when a copy cannot be read and nothing else is wrong, as that says nothing about the backup.
+ */
+export async function findProblem(snapshot: Snapshot, contents: boolean): Promise<Problem | null> {
+  const problem: Problem = { missing: 0, incomplete: 0, changed: 0, names: [] };
+  let unread: unknown;
+  const look = async (file: string, name: string, size: number | undefined, same: () => Promise<boolean>) => {
+    let wrong: 'missing' | 'incomplete' | 'changed' | null = null;
+    try {
+      const s = await fs.stat(file);
+      if (!s.isFile()) { if (contents) throw new Error(`${name} cannot be read.`); return; }
+      if (size !== undefined && s.size !== size) wrong = s.size < size ? 'incomplete' : 'changed';
+      else if (contents && !await same()) wrong = 'changed';
+    } catch (e) { if (errorCode(e) === 'ENOENT') wrong = 'missing'; else unread ??= e; }
+    if (!wrong) return;
+    problem[wrong]++;
+    problem.names.push(name);
+  };
+  await pool(snapshot.files, (f) => {
+    const file = win.join(snapshot.dir, 'files', f.root, ...f.rel.split('/'));
+    return look(file, win.basename(f.rel), f.size, async () => await hashFile(file) === f.sha256);
   });
-  return whole;
+  for (const r of snapshot.registry) {
+    const file = win.join(snapshot.dir, 'registry', r.file);
+    await look(file, 'registry entry', undefined, async () => await hashFile(file) === r.sha256 && await staysInKey(file, r.key));
+  }
+  if (problem.names.length) return { ...problem, names: problem.names.sort().slice(0, 3) };
+  if (unread !== undefined) throw unread;
+  return null;
 }
 
 interface RestoreJob extends PlanOptions {

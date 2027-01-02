@@ -1,6 +1,6 @@
 // Making room: choosing backups to delete, and emptying the Trash. Deleted backups wait in the Trash.
 import { TRASH_DAYS, canDelete, keptBecause, totalSize } from '../../shared/cleanup.ts';
-import { latestBackup } from '../../shared/labels.ts';
+import { latestBackup, onlyDamagedLeft, usableFiles } from '../../shared/labels.ts';
 import type { BackupInfo, GameView, TrashItem } from '../../shared/types.ts';
 import { driveName } from '../components/space.ts';
 import { dialog, h, inputOf } from '../dom.ts';
@@ -63,6 +63,28 @@ export function openCleanup(g: GameView): void {
   update();
   dialog.replaceChildren(...choose);
   show();
+}
+
+/** Right away, as it can be undone. Only asks when the damaged backups may be all that is left. */
+export function deleteDamaged(g: GameView, b: BackupInfo): void {
+  const remove = () => run(`game-${g.appid}`, 'Deleting', async () => {
+    await saver.call('deleteBackups', g.appid, [b.id]);
+    toast('Damaged backup moved to the Trash', false, { label: 'Undo', onclick: () => run(`game-${g.appid}`, 'Recovering', async () => {
+      const item = current().trash.find((t) => t.appid === g.appid && t.createdAt === b.createdAt); // its id may have changed on the way
+      if (!item) throw new Error('That backup is no longer in the Trash.');
+      await saver.call('recoverBackup', item.appid, item.id);
+    }) });
+  });
+  if (!onlyDamagedLeft(g)) { remove(); return; }
+  const back = cancel(), usable = usableFiles(b);
+  dialog.replaceChildren(
+    title('Delete this damaged backup?'),
+    h('p', { class: 'num' }, `${g.name}, ${date(b.createdAt)}, ${size(b.bytes)}`),
+    h('p', { class: 'caution num' }, `You have no saves on this PC and no good backup.${usable ? ` ${usable.toLocaleString()} of its ${plural(b.files, 'file')} may still be usable.` : ''}`),
+    h('p', { class: 'dim' }, `It moves to the Trash, where you can recover it for ${TRASH_DAYS} days.`),
+    h('div', { class: 'actions' }, back, h('button', { class: 'danger', type: 'button', onclick: () => { dialog.close(); remove(); } }, 'Delete')));
+  show();
+  back.focus();
 }
 
 /** For a full drive: first pick where to make room. */

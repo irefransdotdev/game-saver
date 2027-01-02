@@ -51,6 +51,9 @@ export interface LocatedSaves { files: LocatedFile[]; registry: string[] }
 export type Reason = 'manual' | 'auto' | 'pre-restore' | 'imported';
 
 /** What is written to snapshot.json. */
+/** How many stored files are wrong, and the first few names. changed is only known after reading them all. */
+export interface Problem { missing: number; incomplete: number; changed: number; names: string[] }
+
 export interface SnapshotData extends GameRef {
   version: 1;
   createdAt: number;
@@ -64,6 +67,8 @@ export interface SnapshotData extends GameRef {
   originalCreatedAt?: number;
   /** Set when a check found stored files missing or changed. */
   damaged?: boolean;
+  /** What is wrong with it. Backups marked by an older version do not have it. */
+  problem?: Problem;
   /** When it was moved to the Trash. */
   deletedAt?: number;
 }
@@ -134,6 +139,7 @@ export interface BackupInfo {
   files: number;
   originalCreatedAt?: number;
   damaged: boolean;
+  problem?: Problem;
 }
 
 /** Why the backups cannot be reached: the drive is not there, or only the folder is gone. */

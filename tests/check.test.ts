@@ -4,6 +4,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import test from 'node:test';
 import type { TestContext } from 'node:test';
+import { onlyDamagedLeft, problemText, usableFiles } from '../src/shared/labels.ts';
 import { listSnapshots, prune } from '../src/main/engine/backup.ts';
 import { Engine } from '../src/main/engine/engine.ts';
 import { installGame, makeWorld, must, noRegistry, put, tree } from './helpers.ts';
@@ -215,4 +216,67 @@ test('quick look: an unavailable drive and a copy that cannot be read mark nothi
   assert.deepEqual(await flags(s), [false]);
   s.engine.settings = { ...s.engine.settings, backupDir: 'Q:\\No such drive' };
   await s.engine.quickLook().then((found) => assert.deepEqual(found, []), () => {});
+});
+
+test('the reason is saved with the mark, kept current, and removed with it', async (t) => {
+  const s = await setup(t);
+  const folder = path.dirname(s.save);
+  await put(path.join(folder, 'b.sav'), 'bbb'); await put(path.join(folder, 'c.sav'), 'ccc');
+  const snap = await s.backUp('one');
+  const stored = (name: string) => path.join(path.dirname(snap.stored), name);
+  const reason = () => s.state().backups[0].problem;
+  const text = () => problemText(s.state().backups[0]);
+  await fs.rename(stored('b.sav'), stored('b.off'));
+  await s.engine.quickLook();
+  assert.equal(text(), '1 of 3 files is missing: b.sav');
+  await put(stored('c.sav'), 'c');
+  await s.engine.quickLook();                                           // one more went wrong
+  assert.equal(text(), '2 of 3 files are missing or incomplete: b.sav and c.sav');
+  await put(snap.stored, 'eno');
+  await s.engine.checkBackups();                                        // only reading finds this one
+  assert.deepEqual(reason(), { missing: 1, incomplete: 1, changed: 1, names: ['a.sav', 'b.sav', 'c.sav'] });
+  await s.engine.quickLook({ recheck: true });                          // which does not forget it
+  assert.equal(must(reason()).changed, 1);
+  await fs.rename(stored('b.off'), stored('b.sav')); await put(stored('c.sav'), 'ccc'); await put(snap.stored, 'one');
+  await s.engine.quickLook({ recheck: true });
+  assert.deepEqual([reason(), ...await flags(s)], [undefined, false]);
+  assert.equal('problem' in JSON.parse(await fs.readFile(path.join(snap.dir, 'snapshot.json'), 'utf8')), false);
+});
+
+test('a mark without a reason, from an older version, gets one', async (t) => {
+  const s = await setup(t);
+  const snap = await s.backUp('one');
+  const file = path.join(snap.dir, 'snapshot.json');
+  await put(file, JSON.stringify({ ...JSON.parse(await fs.readFile(file, 'utf8')), damaged: true }));
+  await fs.rm(snap.stored);
+  const told: unknown[] = []; s.engine.on('backups-damaged', (f) => told.push(f));
+  await s.engine.quickLook();
+  assert.equal(problemText(s.state().backups[0]), 'Its only file is missing: a.sav');
+  assert.deepEqual(told, []);
+});
+
+test('a damaged backup can be deleted and recovered, even the only one, unless it is pinned', async (t) => {
+  const s = await setup(t);
+  const snap = await s.backUp('one');
+  await s.engine.pin(500, snap.id, true);
+  await put(snap.stored, 'bad');
+  await s.engine.checkBackups();
+  await assert.rejects(s.engine.deleteBackups(500, [snap.id]), /pinned backups are kept/);
+  await s.engine.pin(500, snap.id, false);
+  assert.deepEqual(await s.engine.deleteBackups(500, [snap.id]), { deleted: 1 });
+  assert.equal(s.state().backups.length, 0);
+  assert.deepEqual([must(s.engine.checkState.last).checked, must(s.engine.checkState.last).damaged.length], [0, 0]);
+  await s.engine.recoverBackup(500, s.engine.trash[0].id);
+  assert.equal(problemText(s.state().backups[0]), 'Its only file has changed: a.sav');
+});
+
+test('reasons in words, and when only damaged backups are left', () => {
+  const say = (missing: number, incomplete: number, changed: number, names: string[]) => problemText({ files: 7, problem: { missing, incomplete, changed, names } });
+  assert.equal(say(0, 0, 5, ['a', 'b', 'c']), '5 of 7 files have changed: a, b, c and 2 more');
+  assert.equal(say(1, 1, 1, ['a', 'b', 'c']), '3 of 7 files are missing, incomplete or changed: a, b and c');
+  assert.equal(problemText({ files: 7 }), 'Some files no longer match');
+  assert.equal(usableFiles({ files: 7, problem: { missing: 1, incomplete: 0, changed: 0, names: ['a'] } }), 6);
+  const backup = { id: '1', createdAt: 1, reason: 'manual' as const, pinned: false, bytes: 1, files: 1 };
+  const left = (status: 'none' | 'ok', ...damaged: boolean[]) => onlyDamagedLeft({ status, backups: damaged.map((d) => ({ ...backup, damaged: d })) });
+  assert.deepEqual([left('none', true, true), left('none', true, false), left('ok', true), left('none')], [true, false, false, false]);
 });

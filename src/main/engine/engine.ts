@@ -2,10 +2,11 @@
 import { EventEmitter } from 'node:events';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { filesOfAccount, listAccounts, mentionsAccount, snapshotAccounts } from '../steam/accounts.ts';
 import { copyBackups, createSnapshot, gameFolder, getSnapshot, hashRegistry, importSnapshot, listBackedUpGames, listSnapshots, listTrash, looksUnchanged, measureBackups, sameRegistry, setDamaged, setPinned, writeJson } from './backup.ts';
 import { isInside, isTooBroad, locateSaves, saveLocationChecker } from './locate.ts';
-import { DAMAGED, isIntact, looksWhole, planRestore, restoreSnapshot } from './restore.ts';
+import { DAMAGED, findProblem, isIntact, planRestore, restoreSnapshot } from './restore.ts';
 import { exportShare } from './share.ts';
 import { moveToTrash, purgeTrash, recoverFromTrash, removeTrashed, trashItems } from './trash.ts';
 import { cleanName, readInstalledGames, readRememberedIds, rememberedGames } from '../steam/library.ts';
@@ -16,7 +17,7 @@ import type { AppInfoMap } from '../steam/appinfo.ts';
 import type { LocationChecker, SaveSources } from './locate.ts';
 import type { ManifestOptions } from '../data/manifest.ts';
 import type { SettleOptions } from './watcher.ts';
-import type { Account, Action, AutoBackupResult, Away, BackupAccounts, BackupAllResult, BackupResult, CheckResult, CheckState, CopyProgress, DamagedBackup, Drive, EmptyResult, Env, Game, GameRef, GameStatus, LibraryView, LocatedSaves, LocationPlan, LocationResult, Manifest, Move, OnProgress, Progress, Reason, RestorePreview, ScanStep, Settings, Snapshot, Stored, SystemAccess, TrashItem, TrashRef } from '../../shared/types.ts';
+import type { Account, Action, AutoBackupResult, Away, BackupAccounts, BackupAllResult, BackupResult, CheckResult, CheckState, CopyProgress, DamagedBackup, Drive, EmptyResult, Env, Game, GameRef, GameStatus, LibraryView, LocatedSaves, LocationPlan, LocationResult, Manifest, Move, OnProgress, Problem, Progress, Reason, RestorePreview, ScanStep, Settings, Snapshot, Stored, SystemAccess, TrashItem, TrashRef } from '../../shared/types.ts';
 import { errorCode, errorMessage } from '../../shared/errors.ts';
 import { latestBackup, needsBackup } from '../../shared/labels.ts';
 import { driveLow, keptBecause, totalSize } from '../../shared/cleanup.ts';
@@ -262,7 +263,7 @@ export class Engine extends EventEmitter<EngineEvents> {
       status: !has ? 'none' : this.away ? 'away' : alike.length ? 'ok' : snaps.some((s) => s.reason !== 'imported') ? 'changed' : 'never',
       steamCloud: Boolean(this.appinfo.get(game.appid)?.ufs?.quota),
       missing: this.#missing.has(game.appid),
-      backups: snaps.map((s) => ({ id: s.id, createdAt: s.createdAt, reason: s.reason, pinned: s.pinned, bytes: s.totalBytes, files: s.files.length + s.registry.length, originalCreatedAt: s.originalCreatedAt, damaged: s.damaged === true })),
+      backups: snaps.map((s) => ({ id: s.id, createdAt: s.createdAt, reason: s.reason, pinned: s.pinned, bytes: s.totalBytes, files: s.files.length + s.registry.length, originalCreatedAt: s.originalCreatedAt, damaged: s.damaged === true, problem: s.damaged ? s.problem : undefined })),
     };
   }
 
@@ -592,21 +593,21 @@ export class Engine extends EventEmitter<EngineEvents> {
 
   /** Must be called from the queue. The only thing written is the damaged mark. */
   async #checkOne(backupDir: string, game: GameRef, id: string, dir: string): Promise<'fine' | 'damaged' | 'unreadable' | 'gone'> {
-    let intact: boolean, marked: boolean;
+    let problem: Problem | null, before: Snapshot;
     try {
       const snapshot = (await listSnapshots(backupDir, game)).find((s) => s.id === id);
       // Removed since the check began, unless the whole location can no longer be reached.
       if (!snapshot) return await exists(backupDir) && !await exists(dir) ? 'gone' : 'unreadable';
-      intact = await isIntact(snapshot);
-      if (!intact) await fs.access(win.join(dir, 'snapshot.json')); // files "missing" because the drive was unplugged are not damage
-      marked = snapshot.damaged === true;
+      problem = await findProblem(snapshot, true);
+      if (problem) await fs.access(win.join(dir, 'snapshot.json')); // files "missing" because the drive was unplugged are not damage
+      before = snapshot;
     } catch { return 'unreadable'; }
-    if (intact === marked) await this.#mark(backupDir, game, id, !intact).catch(() => {}); // a drive that cannot be written to: the result still says what was found
-    return intact ? 'fine' : 'damaged';
+    if (Boolean(problem) !== (before.damaged === true) || !isDeepStrictEqual(problem ?? undefined, before.problem)) await this.#mark(backupDir, game, id, problem).catch(() => {}); // a drive that cannot be written to: the result still says what was found
+    return problem ? 'damaged' : 'fine';
   }
 
-  async #mark(backupDir: string, game: GameRef, id: string, damaged: boolean): Promise<void> {
-    await setDamaged(backupDir, game, id, damaged);
+  async #mark(backupDir: string, game: GameRef, id: string, problem: Problem | null): Promise<void> {
+    await setDamaged(backupDir, game, id, problem);
     const state = this.games.get(game.appid);
     if (state) await this.#update(state.game);
   }
@@ -626,13 +627,15 @@ export class Engine extends EventEmitter<EngineEvents> {
         for (const s of await listSnapshots(backupDir, game)) {
           const ref = { appid: s.appid, name: this.games.get(s.appid)?.game.name ?? s.name, id: s.id, createdAt: s.createdAt };
           try {
-            if (s.damaged) {
-              if (!recheck || !await isIntact(s)) continue;
-            } else {
-              if (await looksWhole(s)) continue;
+            const fixed = s.damaged && recheck && await isIntact(s);
+            const problem = fixed ? null : await findProblem(s, false);
+            if (!fixed) {
+              if (!problem) continue;
+              if (s.damaged && (s.problem?.changed || isDeepStrictEqual(problem, s.problem))) continue; // nothing new to say
               await fs.access(win.join(s.dir, 'snapshot.json')); // files "missing" because the drive was unplugged are not damage
             }
-            await this.#mark(backupDir, s, s.id, !s.damaged);
+            await this.#mark(backupDir, s, s.id, problem);
+            if (s.damaged && problem) continue;
           } catch { continue; } // not readable or writable now: nothing is claimed
           if (!s.damaged) found.push(ref);
           const { last } = this.checkState; // Settings must not contradict the game's page
@@ -661,7 +664,7 @@ export class Engine extends EventEmitter<EngineEvents> {
       if (chosen.some((s) => keptBecause(snaps, s))) throw new Error('Your latest backup and pinned backups are kept, so nothing was deleted.');
       let deleted = 0;
       try {
-        for (const s of [...chosen].reverse()) { await moveToTrash(this.settings.backupDir, s); deleted++; }
+        for (const s of [...chosen].reverse()) { await moveToTrash(this.settings.backupDir, s); deleted++; this.#forgetDamage(s); }
       } catch (e) {
         const done = deleted ? `Only ${deleted} of ${chosen.length} backups were moved to the Trash` : 'Nothing was deleted';
         throw new Error(`${done}: ${errorMessage(e)}`, { cause: e });
@@ -671,6 +674,15 @@ export class Engine extends EventEmitter<EngineEvents> {
       }
       return { deleted };
     });
+  }
+
+  /** Settings no longer lists a damaged backup that was deleted. */
+  #forgetDamage(s: Snapshot): void {
+    const { last } = this.checkState;
+    const left = last?.damaged.filter((b) => b.appid !== s.appid || b.id !== s.id);
+    if (!last || !left || left.length === last.damaged.length) return;
+    last.damaged = left;
+    last.checked--;
   }
 
   /** Puts a backup back with its game. The current saves are not touched. */

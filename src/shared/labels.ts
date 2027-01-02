@@ -1,5 +1,6 @@
 // Words the window and the tray menu both use.
-import type { BackupInfo, GameStatus, GameView } from './types.ts';
+import { listNames } from './catch-up.ts';
+import type { BackupInfo, GameStatus, GameView, Problem } from './types.ts';
 
 type HasStatus = Pick<GameStatus, 'status'>;
 export const needsBackup = (g: HasStatus) => g.status === 'never' || g.status === 'changed';
@@ -17,6 +18,23 @@ export function backupToRestore(g: Pick<GameView, 'status' | 'missing' | 'instal
   if (g.missing) return { backup, why: 'gone' };
   return g.installed && !g.running ? { backup, why: 'empty' } : null;
 }
+
+const howMany = (p: Problem) => p.missing + p.incomplete + p.changed;
+
+/** e.g. "1 of 7 files is missing: config.cfg" */
+export function problemText({ problem: p, files }: Pick<BackupInfo, 'problem' | 'files'>): string {
+  if (!p) return 'Some files no longer match';
+  const n = howMany(p), one = n === 1;
+  const kinds = [p.missing && 'missing', p.incomplete && 'incomplete', p.changed && 'changed'].filter((k) => typeof k === 'string');
+  const what = kinds.length > 1 ? `${one ? 'is' : 'are'} ${kinds.slice(0, -1).join(', ')} or ${kinds.at(-1)}` : kinds[0] === 'changed' ? `${one ? 'has' : 'have'} changed` : `${one ? 'is' : 'are'} ${kinds[0]}`;
+  return `${files === 1 ? 'Its only file' : `${n.toLocaleString()} of ${files.toLocaleString()} files`} ${what}: ${listNames(p.names, n)}`;
+}
+
+/** How many files of a damaged backup have nothing known to be wrong, or null when that was not recorded. */
+export const usableFiles = ({ problem, files }: Pick<BackupInfo, 'problem' | 'files'>): number | null => (problem ? files - howMany(problem) : null);
+
+/** No saves on this PC and no good backup: the damaged ones may be all that is left. */
+export const onlyDamagedLeft = (g: Pick<GameView, 'status' | 'backups'>): boolean => g.status === 'none' && g.backups.length > 0 && g.backups.every((b) => b.damaged);
 
 /** What backing up everything would do now. With a count of 0 there is nothing to click for. */
 export function backupAllLabel(games: HasStatus[]): { count: number; text: string } {

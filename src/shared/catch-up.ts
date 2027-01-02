@@ -1,9 +1,9 @@
 // What notifications say about several games at once.
 import type { DamagedBackup } from './types.ts';
 
-/** "A", "A and B", "A, B and C", then "A, B, C and 2 more". Notifications have little room. */
-export function listNames(names: string[]): string {
-  const shown = names.length > 3 ? [...names.slice(0, 3), `${(names.length - 3).toLocaleString()} more`] : names;
+/** total: how many there are, when names holds only the first few. "A", "A and B", "A, B and C", then "A, B, C and 2 more". Notifications have little room. */
+export function listNames(names: string[], total = names.length): string {
+  const shown = total > 3 ? [...names.slice(0, 3), `${(total - 3).toLocaleString()} more`] : names;
   return shown.length > 1 ? `${shown.slice(0, -1).join(', ')} and ${shown.at(-1)}` : shown[0] ?? '';
 }
 
