@@ -14,7 +14,7 @@ const show = () => { if (!dialog.open) dialog.showModal(); };
 
 const KEPT = { latest: 'Your latest backup is always kept', good: 'Your last good backup is always kept', pinned: 'Pinned. Unpin it first to delete it' };
 
-export function openCleanup(g: GameView): void {
+export function openCleanup(g: GameView, heading = 'Free up space'): void {
   const picked = new Set<string>();
   const chosen = () => g.backups.filter((b) => picked.has(b.id));
   const info = h('p', { class: 'num', 'aria-live': 'polite' });
@@ -37,7 +37,7 @@ export function openCleanup(g: GameView): void {
       h('span', { class: 'num dim' }, size(b.bytes)));
   };
   const choose = [
-    title('Free up space'),
+    title(heading),
     h('p', { class: 'dim' }, `${g.name} has ${plural(g.backups.length, 'backup')} using ${size(totalSize(g.backups))}. Choose the ones you no longer need.`),
     h('div', { class: 'picks' }, g.backups.map(row)),
     info,
@@ -50,6 +50,7 @@ export function openCleanup(g: GameView): void {
     dialog.replaceChildren(
       title(`Delete ${n} of ${g.name}?`),
       h('ul', { class: 'num' }, list.map((b) => h('li', {}, `${date(b.createdAt)}, ${size(b.bytes)}`))),
+      ...(onlyDamagedLeft(g) ? [h('p', { class: 'caution' }, 'You have no saves on this PC and no good backup. Some files in these may still be usable.')] : []),
       h('p', { class: 'dim num' }, `${them[0]} to the Trash, where you can recover ${them[1]} for ${TRASH_DAYS} days. The ${size(totalSize(list))} is freed after that, or as soon as you empty it.${latestBackup(g.backups) ? ` Your ${newestDamaged(g.backups) ? 'last good' : 'latest'} backup is kept.` : ''}`),
       h('div', { class: 'actions' }, back, h('button', { class: 'danger', type: 'button', onclick: () => {
         dialog.close();
@@ -57,7 +58,7 @@ export function openCleanup(g: GameView): void {
           const r = await saver.call('deleteBackups', g.appid, list.map((b) => b.id));
           toast(`${plural(r.deleted, 'backup')} deleted`, false, { label: 'View', onclick: () => go('trash') });
         });
-      } }, `Delete ${n}`)));
+      } }, 'Confirm')));
     back.focus(); // pressing Enter by habit must not delete anything
   }
 
@@ -66,7 +67,7 @@ export function openCleanup(g: GameView): void {
   show();
 }
 
-/** Right away, as it can be undone. Only asks when the damaged backups may be all that is left. */
+/** Asks first, with a stronger warning when the damaged backups may be all that is left. */
 export function deleteDamaged(g: GameView, b: BackupInfo): void {
   const remove = () => run(`game-${g.appid}`, 'Deleting', async () => {
     await saver.call('deleteBackups', g.appid, [b.id]);
@@ -76,12 +77,11 @@ export function deleteDamaged(g: GameView, b: BackupInfo): void {
       await saver.call('recoverBackup', item.appid, item.id);
     }) });
   });
-  if (!onlyDamagedLeft(g)) { remove(); return; }
   const back = cancel(), usable = usableFiles(b);
   dialog.replaceChildren(
     title('Delete this damaged backup?'),
     h('p', { class: 'num' }, `${g.name}, ${date(b.createdAt)}, ${size(b.bytes)}`),
-    h('p', { class: 'caution num' }, `You have no saves on this PC and no good backup.${usable ? ` ${usable.toLocaleString()} of its ${plural(b.files, 'file')} may still be usable.` : ''}`),
+    ...(onlyDamagedLeft(g) ? [h('p', { class: 'caution num' }, `You have no saves on this PC and no good backup.${usable ? ` ${usable.toLocaleString()} of its ${plural(b.files, 'file')} may still be usable.` : ''}`)] : []),
     h('p', { class: 'dim' }, `It moves to the Trash, where you can recover it for ${TRASH_DAYS} days.`),
     h('div', { class: 'actions' }, back, h('button', { class: 'danger', type: 'button', onclick: () => { dialog.close(); remove(); } }, 'Delete')));
   show();

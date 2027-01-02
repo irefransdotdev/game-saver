@@ -16,6 +16,11 @@ test('space: the latest and pinned backups are kept, damaged ones may go', () =>
   const list = [backup(1, { damaged: true }), backup(2), backup(3, { pinned: true }), backup(4)];
   assert.deepEqual(list.map((b) => keptBecause(list, b)), [null, 'latest', 'pinned', null]);
   assert.equal(canDelete([backup(1), backup(2, { pinned: true })]), false);
+  assert.equal(canDelete([]), false);
+  assert.equal(canDelete([backup(1)]), false);
+  assert.equal(canDelete([backup(1), backup(2)]), true);
+  const good = [backup(1, { damaged: true }), backup(2)]; // the last good one is kept, not the damaged newest
+  assert.deepEqual(good.map((b) => keptBecause(good, b)), [null, 'latest']);
 });
 
 test('space: one warning, for the biggest game over the limit that has something to delete', () => {
