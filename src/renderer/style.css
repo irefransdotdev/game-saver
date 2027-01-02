@@ -2,7 +2,7 @@
   color-scheme: dark;
   --bg: #14181f; --side: #0f1217; --panel: #1b212a; --raised: #242c37; --line: #2b3441;
   --text: #e4e8ee; --dim: #98a3b3; --accent: #5cb3ff; --accent-ink: #06121f;
-  --ok: #7ccf8a; --warn: #f0b85a; --bad: #ff8a80;
+  --ok: #7ccf8a; --warn: #f0b85a; --bad: #ff8a80; --play: #5fc76f; --play-ink: #08210d;
   font: 14px/1.45 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
 }
 * { box-sizing: border-box; }
@@ -27,6 +27,9 @@ button.wanted:hover:not(:disabled) { background: #1e3e60; }
 button.rescue { background: #3a2c12; border-color: #7a5c26; color: #ffd58a; font-weight: 600; } /* the saves are gone: same color as the line that says so */
 button.rescue:hover:not(:disabled) { background: #4b3917; }
 /* Filled is the main action, outline the secondary one. */
+button.do-play { background: var(--play); border-color: var(--play); color: var(--play-ink); font-weight: 600; }
+button.do-play:hover:not(:disabled) { background: #7ad888; }
+button.do-play .icon:not(.spin) { fill: currentColor; }
 button.outline { background: none; border-color: #3a4656; }
 button.outline:hover:not(:disabled) { background: var(--raised); }
 button:has(.icon) { display: inline-flex; align-items: center; justify-content: center; gap: 7px; }
@@ -123,7 +126,15 @@ button.link.soft:is(:hover, :focus-visible) { background: none; color: var(--acc
 .state.ok { color: var(--ok); } .state.changed, .state.never, .state.missing { color: var(--warn); } .state.none { color: var(--dim); } .state.running { color: var(--accent); }
 
 .art { width: 124px; height: 58px; border-radius: 4px; background: var(--raised); overflow: hidden; display: grid; place-items: center; color: var(--dim); font-weight: 600; font-size: 18px; }
-.art img { width: 100%; height: 100%; object-fit: cover; grid-area: 1 / 1; }
+.art > * { grid-area: 1 / 1; }
+.art img { width: 100%; height: 100%; object-fit: cover; }
+.cover-play, .cover-play:hover:not(:disabled) { width: 100%; height: 100%; padding: 0; display: grid; place-items: center; border: 0; border-radius: inherit; background: #0b0e1380; color: var(--play-ink); opacity: 0; }
+.game:hover .cover-play:not(:disabled), .cover-play:focus-visible, .cover-play.starting { opacity: 1; }
+.cover-play:disabled:not(.starting) { opacity: 0; }
+.cover-play:focus-visible { outline-offset: -2px; }
+.cover-play span { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; background: var(--play); }
+.cover-play:hover:not(:disabled) span { background: #7ad888; }
+.cover-play .icon:not(.spin) { fill: currentColor; }
 .hero { height: 170px; border-radius: 8px; overflow: hidden; background: var(--raised); margin: 12px 0 18px; }
 .hero img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 30%; }
 

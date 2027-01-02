@@ -2,7 +2,7 @@
 import { backupToRestore, latestBackup, needsBackup, newestDamaged, onlyDamagedLeft } from '../../shared/labels.ts';
 import { totalSize } from '../../shared/cleanup.ts';
 import type { GameView } from '../../shared/types.ts';
-import { addFolder, backup, viewBackups, viewLocation } from '../actions.ts';
+import { addFolder, backup, play, viewBackups, viewLocation } from '../actions.ts';
 import { AWAY, offWhileAway } from './away.ts';
 import { openRestore } from '../dialogs/restore.ts';
 import { h, icon, spinner, startedAgo } from '../dom.ts';
@@ -38,11 +38,17 @@ export function summary(g: GameView, inPage = false): Child[] {
 
 export const uninstalledTag = (g: GameView) => !g.installed && h('span', { class: 'tag' }, 'Uninstalled');
 
+/** Being backed up or restored. */
+const isLocked = (g: GameView) => ui.busy.has(`game-${g.appid}`) || working(g.appid) !== null;
+
+/** The game's picture. Resting the mouse on its row shows Play there. */
 export function art(g: GameView): HTMLElement {
-  const box = h('div', { class: 'art', 'aria-hidden': 'true' }, h('span', {}, g.name.split(/\s+/).map((w) => w[0]).filter((c) => /[\p{L}\p{N}]/u.test(c ?? '')).slice(0, 2).join('').toUpperCase()));
+  const box = h('div', { class: 'art' }, h('span', { 'aria-hidden': 'true' }, g.name.split(/\s+/).map((w) => w[0]).filter((c) => /[\p{L}\p{N}]/u.test(c ?? '')).slice(0, 2).join('').toUpperCase()));
   const img = h('img', { src: `art://game/${g.appid}/header`, alt: '', loading: 'lazy' });
   img.addEventListener('error', () => img.remove());
   box.append(img);
+  const starting = ui.busy.has(`play-${g.appid}`);
+  if (g.installed && !g.running) box.append(h('button', { class: `cover-play${starting ? ' starting' : ''}`, 'data-key': `play-${g.appid}`, 'aria-label': `Play ${g.name}`, title: starting ? 'Starting' : 'Play', disabled: starting || isLocked(g), onclick: () => play(g) }, h('span', {}, starting ? spinner() : icon('play'))));
   return box;
 }
 
@@ -69,5 +75,7 @@ export function buttons(g: GameView, inPage = false): HTMLElement {
   const allDamaged = g.backups.every((b) => b.damaged);
   const restore = g.backups.length > 0 && h('button', { class: `do-restore ${!inPage && backupToRestore(g) ? 'rescue' : 'outline'}`, 'data-key': `restore-${g.appid}`, 'aria-label': `Restore ${g.name}`, disabled: locked || allDamaged, title: allDamaged && 'Every backup of this game is damaged', onclick: () => openRestore(g) }, icon('restore'), 'Restore');
   const save = hasSaves(g) && h('button', { class: `do-backup ${inPage ? 'primary' : needsBackup(g) ? 'wanted' : ''} ${done !== null ? 'done' : ''}`, 'data-key': `backup-${g.appid}`, 'aria-label': `Back up ${g.name}`, ...offWhileAway(locked || done !== null), onclick: () => backup(g) }, locked ? spinner() : done !== null ? startedAgo(icon('ok'), done) : icon('save'), busy ?? (done !== null ? 'Done' : 'Back up'));
-  return h('div', { class: inPage ? 'actions' : 'actions columns' }, restore, save);
+  const starting = ui.busy.get(`play-${g.appid}`);
+  const start = inPage && g.installed && h('button', { class: 'do-play', 'data-key': `play-${g.appid}`, 'aria-label': `Play ${g.name}`, disabled: locked || g.running || Boolean(starting), onclick: () => play(g) }, starting && !g.running ? spinner() : icon('play'), g.running ? 'Playing' : starting ?? 'Play');
+  return h('div', { class: inPage ? 'actions' : 'actions columns' }, restore, save, start);
 }

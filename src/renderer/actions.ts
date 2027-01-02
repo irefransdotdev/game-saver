@@ -3,12 +3,18 @@ import type { Api } from '../shared/api.ts';
 import { errorMessage } from '../shared/errors.ts';
 import type { GameView } from '../shared/types.ts';
 import { plural } from './format.ts';
-import { current, go, measureCache, refresh, run, saver, toast } from './state.ts';
+import { current, go, measureCache, refresh, run, saver, toast, ui } from './state.ts';
 
 export const call = <K extends keyof Api>(name: K, ...args: Parameters<Api[K]>) => saver.call(name, ...args).catch((e) => toast(errorMessage(e), true));
 export const backup = (g: GameView) => run(`game-${g.appid}`, 'Backing up', async () => {
   const r = await saver.call('backup', g.appid);
   toast(r.status === 'created' ? `${g.name}: ${plural(r.files, 'file')} backed up` : r.status === 'unchanged' ? `${g.name} is already backed up` : `No saves found for ${g.name}`);
+});
+const isPlaying = (appid: number) => Boolean(ui.view?.ready && ui.view.games.some((g) => g.appid === appid && g.running));
+/** Busy until Steam says the game runs. It may never start, for example while Steam updates it, so the wait ends by itself. */
+export const play = (g: GameView) => run(`play-${g.appid}`, 'Starting', async () => {
+  await saver.call('play', g.appid);
+  for (const end = Date.now() + 30_000; Date.now() < end && !isPlaying(g.appid);) await new Promise((r) => { setTimeout(r, 250); });
 });
 export const backupAll = () => run('all', 'Backing up', async () => {
   const r = await saver.call('backupAll');

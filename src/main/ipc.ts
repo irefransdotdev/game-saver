@@ -37,6 +37,12 @@ const handlers: Handlers = {
   backupAccounts: (appid, id) => state.engine.backupAccounts(appid, id),
   previewRestore: (appid, id, move) => state.engine.previewRestore(appid, id, move),
   restore: (appid, id, move, playing) => state.engine.restore(appid, id, move, playing),
+  async play(appid) {
+    const game = state.engine.games.get(appid)?.game;
+    if (!game?.installPath) throw new Error('This game is not installed.');
+    await shell.openExternal(`steam://rungameid/${game.appid}`)
+      .catch((e: unknown) => { throw new Error('Could not open Steam. Check that it is installed, then try again.', { cause: e }); });
+  },
   async share(appid, id, account) {
     const name = safeFolderName(state.engine.games.get(appid)?.game.name ?? 'Save');
     const r = await dialog.showSaveDialog(openedWindow(), { title: 'Save a file to share', defaultPath: path.join(app.getPath('desktop'), `${name}.gamesave`), filters: SHARED });

@@ -18,6 +18,8 @@ Open **Game Saver** from the desktop shortcut. Closing the window leaves it in t
 
 The dot on the tray icon shows what it is doing: green is watching, orange is working, grey is paused, red means a backup failed. Hover over it for details.
 
+**To start a game**, choose **Play** on its page, or rest the mouse on its row in the list and choose Play on its picture. It opens through Steam.
+
 **Before you uninstall a game**, check that it says "Backed up". Some games keep saves in their install folder, which Steam deletes.
 **To go back to a game**, reinstall it, then choose Restore. If Steam asks which save to keep, choose the local one.
 
