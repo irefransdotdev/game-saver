@@ -1,10 +1,41 @@
-import type { Settings } from '../../shared/types.ts';
+import type { Progress, Settings } from '../../shared/types.ts';
 import { call, checkForUpdates, clearCache, installUpdate } from '../actions.ts';
 import { changeLocation } from '../dialogs/location.ts';
-import { h, icon, inputOf } from '../dom.ts';
+import { h, icon, inputOf, spinner } from '../dom.ts';
 import type { Child, Children } from '../dom.ts';
-import { ago, plural, size, updateText } from '../format.ts';
-import { current, refresh, run, saver, toast, ui } from '../state.ts';
+import { ago, date, plural, size, updateText } from '../format.ts';
+import { current, go, refresh, run, saver, toast, ui } from '../state.ts';
+
+const checkingText = (done: number, total: number) => `Checking ${Math.min(done + 1, total)} of ${total}`;
+
+/** Counts on the button without redrawing the page. */
+export function updateCheck(p: Progress): void {
+  if (p.action !== 'check' || p.done === p.total || p.total === null) return;
+  if (ui.view?.ready && ui.view.check) ui.view.check.running = { done: p.done, total: p.total }; // for the next redraw
+  const label = document.querySelector('[data-key=check] .num');
+  if (label) label.textContent = checkingText(p.done, p.total);
+}
+
+function checkRow(): HTMLElement {
+  const { check } = current();
+  const running = check?.running, busy = running || ui.busy.has('check');
+  const last = check?.last;
+  const about = 'Reads every backup again and makes sure no file was lost or changed.';
+  let help = `${about} ${busy ? 'You can keep using Game Saver.' : 'It cannot repair a damaged backup. Never checked.'}`;
+  if (last && !busy) {
+    const bad = last.damaged.length, fine = last.checked - bad;
+    const found = bad ? `${plural(fine, 'backup')} ${fine === 1 ? 'is' : 'are'} fine, ${bad} ${bad === 1 ? 'is' : 'are'} damaged.`
+      : fine > 1 ? `${last.unreadable ? '' : 'All '}${plural(fine, 'backup')} are fine.`
+      : fine ? `${last.unreadable ? '1' : 'Your'} backup is fine.` : last.unreadable ? '' : 'There are no backups yet.';
+    help = [`Checked ${ago(last.at)}.`, found, last.unreadable && `${plural(last.unreadable, 'backup')} could not be checked.`].filter(Boolean).join(' ');
+  }
+  return h('div', { class: 'setting' },
+    h('div', {}, h('strong', {}, 'Check backups'), h('div', { class: 'dim' }, help),
+      !busy && last?.damaged.map((b) => h('div', { class: 'damagedline' }, h('span', {}, `${b.name}, ${date(b.createdAt)}`),
+        current().games.some((g) => g.appid === b.appid) && h('button', { class: 'link', 'data-key': `damaged-${b.appid}-${b.id}`, 'aria-label': `View ${b.name}`, onclick: () => go('game', b.appid) }, 'View game')))),
+    h('button', { 'data-key': 'check', disabled: Boolean(busy), onclick: () => run('check', 'Checking', () => saver.call('checkBackups')) },
+      busy ? spinner() : icon('ok'), h('span', { class: 'num' }, running ? checkingText(running.done, running.total) : busy ? 'Checking' : last ? 'Check again' : 'Check now')));
+}
 
 export function settingsPage(): Children {
   const { settings: s, database: d, update: u, version } = current();
@@ -20,6 +51,7 @@ export function settingsPage(): Children {
     row('login', 'Start with Windows', 'Opens quietly in the tray when you sign in.', check('login', 'startWithWindows')),
     row('keep', 'Backups to keep per game', 'Older ones are removed after a new backup. Pinned, shared and before-restore backups are always kept.',
       h('input', { type: 'number', id: 'keep', 'data-key': 'keep', min: 1, max: 100, value: s.keep, onchange: (e) => update({ keep: inputOf(e).valueAsNumber }) })),
+    checkRow(),
     row(null, 'Save location database', d.games ? `Knows ${plural(d.games, 'game')}. Last checked ${ago(d.checkedAt)}. Checked weekly.` : 'Not downloaded yet.',
       h('button', { 'data-key': 'db', disabled: ui.busy.has('db'), onclick: () => run('db', 'Updating', async () => { await saver.call('refreshDatabase'); await refresh(); if (!current().warnings.length) toast('Save database is up to date'); }) }, ui.busy.get('db') ?? 'Update now')),
     row(null, 'Cache', `Game pictures, the save list and the last results${ui.cacheBytes === undefined ? '' : `, ${size(ui.cacheBytes)}`}. They make the app open faster and are downloaded again when needed. Your backups and settings are kept.`,

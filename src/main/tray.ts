@@ -31,7 +31,7 @@ function trayStatus(): [icon: TrayIcon, text: string] {
   if (state.startError) return ['error', 'Could not start. Click to see why'];
   if (!state.ready) return ['busy', 'Starting'];
   const a = state.engine.activity;
-  if (a) return ['busy', `${{ backup: 'Backing up', restore: 'Restoring', move: 'Moving' }[a.action]} ${a.name}`];
+  if (a) return ['busy', `${{ backup: 'Backing up', restore: 'Restoring', move: 'Moving', check: 'Checking the backups of' }[a.action]} ${a.name}`];
   if (state.lastError) return ['error', state.lastError];
   if (!state.engine.settings.autoBackup) return ['paused', 'Auto backup paused'];
   const [name] = state.engine.playing();
@@ -44,7 +44,7 @@ const menuDate = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'nume
 function lastBackup(): string {
   let best: { name: string; at: number } | null = null;
   for (const { game, backups } of state.engine.games.values()) {
-    for (const b of backups) if (['manual', 'auto'].includes(b.reason) && b.createdAt > (best?.at ?? 0)) best = { name: game.name, at: b.createdAt };
+    for (const b of backups) if (['manual', 'auto'].includes(b.reason) && !b.damaged && b.createdAt > (best?.at ?? 0)) best = { name: game.name, at: b.createdAt };
   }
   return best ? `Last backup: ${best.name}, ${menuDate.format(best.at)}` : 'No backups yet';
 }

@@ -19,7 +19,7 @@ type Handlers = { [K in keyof Api]: (...args: Parameters<Api[K]>) => ReturnType<
 
 const handlers: Handlers = {
   async view() {
-    if (state.ready) return { ready: true, version: app.getVersion(), update: state.updates.state, ...(await state.engine.view()) };
+    if (state.ready) return { ready: true, version: app.getVersion(), update: state.updates.state, check: state.engine.checkState, ...(await state.engine.view()) };
     if (state.last && !state.startError) return { ready: true, refreshing: true, progress: state.progress, version: app.getVersion(), update: state.updates.state, ...state.last.view };
     return { ready: false, error: state.startError, progress: state.progress };
   },
@@ -50,6 +50,7 @@ const handlers: Handlers = {
     return r.canceled ? null : state.engine.importFile(r.filePaths[0]);
   },
   pin: (appid, id, pinned) => state.engine.pin(appid, id, pinned),
+  checkBackups: () => state.engine.checkBackups(),
   async updateSettings(patch) { await state.engine.updateSettings(patch); applyLoginItem(); updateTray(); },
   async pickLocation() {
     const dir = await pickFolder('Choose where to keep your backups', state.engine.settings.backupDir);

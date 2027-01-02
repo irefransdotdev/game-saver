@@ -5,7 +5,7 @@ import { retarget } from '../steam/accounts.ts';
 import { fromPortable, isSafeRegistryKey, rootsFor, toPortable } from './locate.ts';
 import type { LocationChecker } from './locate.ts';
 import type { Env, Game, Move, OnProgress, PortablePath, RegistryAccess, Snapshot, StoredFile } from '../../shared/types.ts';
-import { errorMessage } from '../../shared/errors.ts';
+import { errorCode, errorMessage } from '../../shared/errors.ts';
 
 const win = path.win32;
 
@@ -14,6 +14,8 @@ export interface PlannedFile extends StoredFile { target: string; stored: string
 
 /** allowed: for saves from other people, the only places they may be written to. */
 interface PlanOptions { move?: Move; allowed?: LocationChecker }
+
+export const DAMAGED = 'This backup is damaged, so nothing was restored. Try an older one.';
 
 /** Works out and checks every destination before anything is written. */
 export async function planRestore(snapshot: Snapshot, game: Game, env: Env, { move, allowed }: PlanOptions = {}): Promise<PlannedFile[]> {
@@ -35,22 +37,32 @@ export async function planRestore(snapshot: Snapshot, game: Game, env: Env, { mo
   return files;
 }
 
-async function verify(snapshot: Snapshot, files: PlannedFile[]): Promise<void> {
-  const damaged = () => new Error('This backup is damaged, so nothing was restored. Try an older one.');
-  await pool(files, async (f) => {
-    const hash = await hashFile(f.stored).catch(() => null);
-    if (hash !== f.sha256) throw damaged();
-  });
+/**
+ * Reads a backup's stored copies. False when one is missing or no longer holds what was saved.
+ * Throws when a copy cannot be read and nothing else is wrong, as that says nothing about the backup.
+ */
+export async function isIntact(snapshot: Snapshot): Promise<boolean> {
+  let intact = true, unread: unknown;
+  const attempt = async (test: () => Promise<boolean>) => {
+    if (!intact) return;
+    try { if (!await test()) intact = false; }
+    catch (e) { if (errorCode(e) === 'ENOENT') intact = false; else unread ??= e; }
+  };
+  await pool(snapshot.files, (f) => attempt(async () => await hashFile(win.join(snapshot.dir, 'files', f.root, ...f.rel.split('/'))) === f.sha256));
   for (const r of snapshot.registry) {
-    const file = win.join(snapshot.dir, 'registry', r.file);
-    if (await hashFile(file).catch(() => null) !== r.sha256) throw damaged();
-    // A .reg file can write anywhere, so every section must belong to the recorded key.
-    const allowed = r.key.replace(/^HKCU\\/i, 'HKEY_CURRENT_USER\\').toLowerCase();
-    for (const [, section] of (await fs.readFile(file, 'utf16le')).matchAll(/^\[(.+)\]\r?$/gm)) {
-      const s = section.toLowerCase();
-      if (s !== allowed && !s.startsWith(`${allowed}\\`)) throw damaged();
-    }
+    await attempt(async () => {
+      const file = win.join(snapshot.dir, 'registry', r.file);
+      if (await hashFile(file) !== r.sha256) return false;
+      // A .reg file can write anywhere, so every section must belong to the recorded key.
+      const allowed = r.key.replace(/^HKCU\\/i, 'HKEY_CURRENT_USER\\').toLowerCase();
+      return [...(await fs.readFile(file, 'utf16le')).matchAll(/^\[(.+)\]\r?$/gm)].every(([, section]) => {
+        const s = section.toLowerCase();
+        return s === allowed || s.startsWith(`${allowed}\\`);
+      });
+    });
   }
+  if (intact && unread !== undefined) throw unread;
+  return intact;
 }
 
 interface RestoreJob extends PlanOptions {
@@ -68,7 +80,7 @@ interface RestoreJob extends PlanOptions {
  */
 export async function restoreSnapshot({ snapshot, game, env, registry, backupCurrent, onProgress, move, allowed }: RestoreJob): Promise<{ restored: number }> {
   const files = await planRestore(snapshot, game, env, { move, allowed });
-  await verify(snapshot, files);
+  if (!await isIntact(snapshot).catch(() => false)) throw new Error(DAMAGED);
   await backupCurrent(files.map((f) => ({ ...toPortable(f.target, rootsFor(env, game)), abs: f.target })));
 
   for (const d of new Set(files.map((f) => win.dirname(f.target)))) await fs.mkdir(d, { recursive: true });

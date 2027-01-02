@@ -3,9 +3,9 @@ import { EventEmitter } from 'node:events';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { filesOfAccount, listAccounts, mentionsAccount, snapshotAccounts } from '../steam/accounts.ts';
-import { copyBackups, createSnapshot, gameFolder, getSnapshot, hashRegistry, importSnapshot, listBackedUpGames, listSnapshots, looksUnchanged, measureBackups, sameRegistry, setPinned, writeJson } from './backup.ts';
+import { copyBackups, createSnapshot, gameFolder, getSnapshot, hashRegistry, importSnapshot, listBackedUpGames, listSnapshots, looksUnchanged, measureBackups, sameRegistry, setDamaged, setPinned, writeJson } from './backup.ts';
 import { isInside, isTooBroad, locateSaves, saveLocationChecker } from './locate.ts';
-import { planRestore, restoreSnapshot } from './restore.ts';
+import { DAMAGED, isIntact, planRestore, restoreSnapshot } from './restore.ts';
 import { exportShare } from './share.ts';
 import { cleanName, readInstalledGames, readRememberedIds, rememberedGames } from '../steam/library.ts';
 import * as system from '../system/windows.ts';
@@ -15,7 +15,7 @@ import type { AppInfoMap } from '../steam/appinfo.ts';
 import type { LocationChecker, SaveSources } from './locate.ts';
 import type { ManifestOptions } from '../data/manifest.ts';
 import type { SettleOptions } from './watcher.ts';
-import type { Account, Action, AutoBackupResult, BackupAccounts, BackupAllResult, BackupResult, CopyProgress, Drive, Env, Game, GameRef, GameStatus, LibraryView, LocatedSaves, LocationPlan, LocationResult, Manifest, Move, OnProgress, Progress, Reason, RestorePreview, ScanStep, Settings, Snapshot, Stored, SystemAccess } from '../../shared/types.ts';
+import type { Account, Action, AutoBackupResult, BackupAccounts, BackupAllResult, BackupResult, CheckResult, CheckState, CopyProgress, Drive, Env, Game, GameRef, GameStatus, LibraryView, LocatedSaves, LocationPlan, LocationResult, Manifest, Move, OnProgress, Progress, Reason, RestorePreview, ScanStep, Settings, Snapshot, Stored, SystemAccess } from '../../shared/types.ts';
 import { errorCode, errorMessage } from '../../shared/errors.ts';
 import { needsBackup } from '../../shared/labels.ts';
 
@@ -44,8 +44,14 @@ export interface GameState extends GameStatus { game: Game }
 type StepFn = (name: ScanStep, done?: number, total?: number | null) => void;
 interface Batch { index: number; count: number }
 
+const exists = (file: string) => fs.access(file).then(() => true, (e) => errorCode(e) !== 'ENOENT');
+
 export class Engine extends EventEmitter<EngineEvents> {
   #queue: Promise<unknown> = Promise.resolve();
+  #checking: Promise<CheckResult> | null = null;
+  #checkStopped = false;
+  /** Kept in memory only, for Settings. */
+  checkState: CheckState = { running: null, last: null };
   readonly settingsFile: string;
   readonly manifestFile: string;
   readonly dataDir: string;
@@ -168,7 +174,7 @@ export class Engine extends EventEmitter<EngineEvents> {
     try { snaps = await listSnapshots(this.settings.backupDir, game); } catch { /* drive missing */ }
     const has = located.files.some((f) => f.size > 0) || located.registry.length > 0;
     // Any snapshot counts: after restoring an older one, the saves match that one and not the newest.
-    let alike = snaps.filter((s) => looksUnchanged(located.files, s) && located.registry.length === s.registry.length);
+    let alike = snaps.filter((s) => !s.damaged && looksUnchanged(located.files, s) && located.registry.length === s.registry.length);
     if (alike.length && located.registry.length) {
       try { const now = await hashRegistry(located.registry, this.sys.registry); alike = alike.filter((s) => sameRegistry(now, s)); } catch { alike = []; } // not sure it is safe, so offer a backup
     }
@@ -325,6 +331,7 @@ export class Engine extends EventEmitter<EngineEvents> {
   /** Loads a snapshot, narrowed to one account's files when they are being moved to another account. */
   async #prepare(game: Game, id: string, move?: Move): Promise<{ snapshot: Snapshot; sources: number[]; allowed?: LocationChecker; move?: Move }> {
     const full = await getSnapshot(this.settings.backupDir, game, id);
+    if (full.damaged) throw new Error(DAMAGED);
     const sources = this.#accountsIn(full);
     const allowed = full.reason === 'imported' ? await saveLocationChecker(game, this.env, this.#sources(game)) : undefined;
     if (!move) return { snapshot: full, sources, allowed };
@@ -389,6 +396,7 @@ export class Engine extends EventEmitter<EngineEvents> {
     return this.#locked(async () => {
       const { game } = this.#state(appid);
       const snapshot = await getSnapshot(this.settings.backupDir, game, id);
+      if (snapshot.damaged) throw new Error('This backup is damaged, so it cannot be shared.');
       const sources = this.#accountsIn(snapshot);
       const owner = sources.length > 1 ? sources.find((s) => s === account) : sources[0];
       if (sources.length && owner === undefined) throw new Error('Choose whose saves to share.');
@@ -410,6 +418,7 @@ export class Engine extends EventEmitter<EngineEvents> {
   pin(appid: number, id: string, pinned: boolean): Promise<void> {
     return this.#locked(async () => {
       const { game } = this.#state(appid);
+      if (pinned && (await getSnapshot(this.settings.backupDir, game, id)).damaged) throw new Error('This backup is damaged, so it cannot be pinned.');
       await setPinned(this.settings.backupDir, game, id, pinned);
       await this.#update(game);
     });
@@ -418,6 +427,69 @@ export class Engine extends EventEmitter<EngineEvents> {
   async snapshotDir(appid: number, id: string): Promise<string> { return (await getSnapshot(this.settings.backupDir, this.#state(appid).game, id)).dir; }
 
   async backupsDir(appid: number): Promise<string> { return gameFolder(this.settings.backupDir, this.#state(appid).game); }
+
+  // --- checking ---
+
+  /** Reads every backup again and marks the damaged ones. Asking while it runs joins the same check. */
+  checkBackups(): Promise<CheckResult> {
+    return (this.#checking ??= this.#check().finally(() => {
+      this.#checking = null;
+      this.checkState.running = null;
+      this.emit('progress', { action: 'check', done: 0, total: 0 });
+      this.emit('changed');
+    }));
+  }
+
+  /** Ends a running check after the backup it is reading. */
+  stopCheck(): void { this.#checkStopped = true; }
+
+  /** The queue is taken for one backup at a time, so a backup after closing a game does not wait for all the reading. */
+  async #check(): Promise<CheckResult> {
+    const { backupDir } = this.settings;
+    const root = win.parse(backupDir).root;
+    const all = await this.#locked(async () => {
+      await fs.access(root).catch(() => { throw new Error(`Drive ${root} is not available. Connect it or choose another backup location.`); });
+      const found: Snapshot[] = [];
+      for (const game of await listBackedUpGames(backupDir)) found.push(...await listSnapshots(backupDir, game));
+      return found;
+    });
+    const result: CheckResult = { checked: 0, damaged: [], unreadable: 0 };
+    for (const [done, { appid, id, dir, createdAt, name: saved }] of all.entries()) {
+      if (this.#checkStopped) return result;
+      if (this.settings.backupDir !== backupDir) throw new Error('The backup location changed, so the check stopped. Check again.');
+      const name = this.games.get(appid)?.game.name ?? saved;
+      this.checkState.running = { done, total: all.length };
+      if (!done) this.emit('changed');
+      this.emit('progress', { action: 'check', appid, name, done, total: all.length });
+      const outcome = await this.#working('check', name, () => this.#checkOne(backupDir, { appid, name: saved }, id, dir));
+      if (outcome === 'unreadable') result.unreadable++;
+      else if (outcome !== 'gone') result.checked++;
+      if (outcome === 'damaged') result.damaged.push({ appid, name, id, createdAt });
+    }
+    this.checkState.last = { ...result, at: Date.now() };
+    return result;
+  }
+
+  /** Must be called from the queue. The only thing written is the damaged mark. */
+  async #checkOne(backupDir: string, game: GameRef, id: string, dir: string): Promise<'fine' | 'damaged' | 'unreadable' | 'gone'> {
+    let intact: boolean, marked: boolean;
+    try {
+      const snapshot = (await listSnapshots(backupDir, game)).find((s) => s.id === id);
+      // Removed since the check began, unless the whole location can no longer be reached.
+      if (!snapshot) return await exists(backupDir) && !await exists(dir) ? 'gone' : 'unreadable';
+      intact = await isIntact(snapshot);
+      if (!intact) await fs.access(win.join(dir, 'snapshot.json')); // files "missing" because the drive was unplugged are not damage
+      marked = snapshot.damaged === true;
+    } catch { return 'unreadable'; }
+    if (intact === marked) {
+      try {
+        await setDamaged(backupDir, game, id, !intact);
+        const state = this.games.get(game.appid);
+        if (state) await this.#update(state.game);
+      } catch { /* a drive that cannot be written to: the result still says what was found */ }
+    }
+    return intact ? 'fine' : 'damaged';
+  }
 
   // --- settings ---
 
@@ -466,6 +538,7 @@ export class Engine extends EventEmitter<EngineEvents> {
       try { await fs.writeFile(probe, ''); await fs.rm(probe); } catch { throw new Error('Game Saver cannot write to that folder. Choose another one.'); }
       const copied = move ? await copyBackups(from, dir, this.#progress({ name: 'your backups' }, 'move')) : null;
       await this.#save({ backupDir: dir });
+      this.checkState.last = null; // it was about the old location
       let leftovers = false;
       await copied?.cleanup().catch(() => { leftovers = true; });
       return { dir, moved: copied?.moved ?? 0, leftovers };

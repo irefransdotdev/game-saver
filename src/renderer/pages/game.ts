@@ -1,8 +1,9 @@
-import { latestBackup } from '../../shared/labels.ts';
-import { addFolder, call } from '../actions.ts';
-import { buttons, summary, uninstalledTag } from '../components/game.ts';
+import { latestBackup, needsBackup } from '../../shared/labels.ts';
+import { addFolder, backup, call } from '../actions.ts';
+import { buttons, newestDamaged, summary, uninstalledTag, working } from '../components/game.ts';
 import { openRestore } from '../dialogs/restore.ts';
 import { openShare } from '../dialogs/share.ts';
+import { warning } from '../components/warning.ts';
 import { h, icon } from '../dom.ts';
 import type { Children } from '../dom.ts';
 import { REASONS, date, hasSaves, plural, size } from '../format.ts';
@@ -18,6 +19,8 @@ export function gamePage(): Children {
   hero.addEventListener('error', () => heroBox.remove());
   return [
     h('button', { class: 'link', 'data-key': 'back', onclick: () => go('all') }, icon('back'), 'All games'),
+    newestDamaged(g) && needsBackup(g) && warning('Your newest backup is damaged. Your saves are still on this PC, so make a fresh backup now.',
+      h('button', { 'data-key': 'fresh', disabled: locked || working(g.appid) !== null, onclick: () => backup(g) }, icon('save'), 'Back up now')),
     heroBox,
     h('div', { class: 'head' },
       h('div', {}, h('div', { class: 'title' }, h('h1', {}, g.name), uninstalledTag(g)), summary(g, true)),
@@ -38,13 +41,13 @@ export function gamePage(): Children {
       h('header', {}, h('h2', {}, 'Backups')),
       g.backups.length
         ? h('ul', { class: 'rows' }, g.backups.map((b) => h('li', {},
-          h('div', { class: 'num' }, h('span', {}, date(b.createdAt)), b === latestBackup(g.backups) && h('span', { class: 'tag latest' }, 'Latest'), REASONS[b.reason] && h('span', { class: 'tag' }, REASONS[b.reason]), b.pinned && h('span', { class: 'tag' }, 'Pinned'),
-            h('div', { class: 'dim' }, `${size(b.bytes)}, ${plural(b.files, 'item')}${b.originalCreatedAt ? `, saved ${date(b.originalCreatedAt)}` : ''}`)),
+          h('div', { class: 'num' }, h('span', {}, date(b.createdAt)), b === latestBackup(g.backups) && h('span', { class: 'tag latest' }, 'Latest'), REASONS[b.reason] && h('span', { class: 'tag' }, REASONS[b.reason]), b.pinned && h('span', { class: 'tag' }, 'Pinned'), b.damaged && h('span', { class: 'tag bad' }, 'Damaged'),
+            h('div', { class: 'dim' }, `${size(b.bytes)}, ${plural(b.files, 'item')}${b.originalCreatedAt ? `, saved ${date(b.originalCreatedAt)}` : ''}${b.damaged ? ". Some files no longer match, so it can't be restored" : ''}`)),
           h('div', { class: 'actions' },
-            h('button', { class: 'link', 'aria-label': `${b.pinned ? 'Unpin' : 'Pin'} backup from ${date(b.createdAt)}`, title: 'Pinned backups are never removed automatically', 'data-key': `p-${b.id}`, disabled: locked, onclick: () => run(`game-${g.appid}`, 'Updating', () => saver.call('pin', g.appid, b.id, !b.pinned)) }, icon('pin'), b.pinned ? 'Unpin' : 'Pin'),
+            h('button', { class: 'link', 'aria-label': `${b.pinned ? 'Unpin' : 'Pin'} backup from ${date(b.createdAt)}`, title: 'Pinned backups are never removed automatically', 'data-key': `p-${b.id}`, disabled: locked || (b.damaged && !b.pinned), onclick: () => run(`game-${g.appid}`, 'Updating', () => saver.call('pin', g.appid, b.id, !b.pinned)) }, icon('pin'), b.pinned ? 'Unpin' : 'Pin'),
             h('button', { class: 'link', 'aria-label': `Open backup from ${date(b.createdAt)}`, 'data-key': `o-${b.id}`, onclick: () => call('openBackup', g.appid, b.id) }, icon('folder'), 'Open folder'),
-            h('button', { class: 'link', 'aria-label': `Share backup from ${date(b.createdAt)}`, 'data-key': `s-${b.id}`, disabled: locked, onclick: () => openShare(g, b) }, icon('share'), 'Share'),
-            h('button', { 'aria-label': `Restore backup from ${date(b.createdAt)}`, 'data-key': `r-${b.id}`, disabled: locked || g.running, onclick: () => openRestore(g, b.id) }, icon('restore'), 'Restore')))))
+            h('button', { class: 'link', 'aria-label': `Share backup from ${date(b.createdAt)}`, 'data-key': `s-${b.id}`, disabled: locked || b.damaged, onclick: () => openShare(g, b) }, icon('share'), 'Share'),
+            h('button', { 'aria-label': `Restore backup from ${date(b.createdAt)}`, 'data-key': `r-${b.id}`, disabled: locked || g.running || b.damaged, title: b.damaged && 'This backup is damaged', onclick: () => openRestore(g, b.id) }, icon('restore'), 'Restore')))))
         : h('p', { class: 'dim' }, hasSaves(g) ? 'No backups yet. Click Back up to create the first one.' : 'No backups yet.')),
   ];
 }

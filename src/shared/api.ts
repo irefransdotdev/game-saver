@@ -1,10 +1,12 @@
 // What the window can ask the app to do. Both sides are checked against this list.
-import type { AutoBackupResult, BackupAccounts, BackupAllResult, BackupResult, GameRef, LibraryView, LocationPlan, LocationResult, Move, Progress, RestorePreview, Settings, UpdateState } from './types.ts';
+import type { AutoBackupResult, BackupAccounts, BackupAllResult, BackupResult, CheckResult, CheckState, GameRef, LibraryView, LocationPlan, LocationResult, Move, Progress, RestorePreview, Settings, UpdateState } from './types.ts';
 
 export interface ReadyView extends LibraryView {
   ready: true;
   version: string;
   update: UpdateState;
+  /** Not there while showing last time's list. */
+  check?: CheckState;
   /** Showing last time's list while this start's check is still running. */
   refreshing?: boolean;
   progress?: Progress | null;
@@ -27,6 +29,8 @@ export interface Api {
   share(appid: number, id: string, account?: number): string | null;
   importShare(): (GameRef & { id: string }) | null;
   pin(appid: number, id: string, pinned: boolean): void;
+  /** Reads every backup again and marks the damaged ones. */
+  checkBackups(): CheckResult;
   updateSettings(patch: Partial<Settings>): void;
   pickLocation(): LocationPlan | null;
   changeLocation(dir: string, move: boolean): LocationResult;

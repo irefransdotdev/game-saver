@@ -161,7 +161,8 @@ export async function createSnapshot({ backupDir, game, located, reason = 'manua
 
   const root = win.parse(backupDir).root;
   await fs.access(root).catch(() => { throw new Error(`Drive ${root} is not available. Connect it or choose another backup location.`); });
-  const [latest] = await listSnapshots(backupDir, game);
+  const [newest] = await listSnapshots(backupDir, game);
+  const latest = newest?.damaged ? undefined : newest; // a damaged copy is no reason to skip a fresh one
   if (!keys.length && looksUnchanged(files, latest)) return { status: 'unchanged', snapshot: latest };
 
   const gameDir = await gameFolder(backupDir, game);
@@ -255,9 +256,9 @@ export async function importSnapshot({ backupDir, file, nameFor, now = new Date(
   }
 }
 
-/** Removes the oldest ordinary snapshots. Pinned, imported and pre-restore ones never count and are never removed. */
+/** Removes the oldest ordinary snapshots. Pinned, imported, pre-restore and damaged ones never count and are never removed. */
 export async function prune(backupDir: string, game: GameRef, keep: number): Promise<void> {
-  const ordinary = (await listSnapshots(backupDir, game)).filter((s) => !s.pinned && s.reason !== 'pre-restore' && s.reason !== 'imported');
+  const ordinary = (await listSnapshots(backupDir, game)).filter((s) => !s.pinned && !s.damaged && s.reason !== 'pre-restore' && s.reason !== 'imported');
   for (const s of ordinary.slice(Math.max(1, keep))) await fs.rm(s.dir, { recursive: true, force: true });
 }
 
@@ -347,4 +348,9 @@ export async function getSnapshot(backupDir: string, game: GameRef, id: string):
 export async function setPinned(backupDir: string, game: GameRef, id: string, pinned: boolean): Promise<void> {
   const { id: _, dir, ...data } = await getSnapshot(backupDir, game, id);
   await writeJson(win.join(dir, 'snapshot.json'), { ...data, pinned: Boolean(pinned) });
+}
+
+export async function setDamaged(backupDir: string, game: GameRef, id: string, damaged: boolean): Promise<void> {
+  const { id: _, dir, ...data } = await getSnapshot(backupDir, game, id);
+  await writeJson(win.join(dir, 'snapshot.json'), { ...data, damaged: damaged || undefined }); // undefined is left out
 }

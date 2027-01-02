@@ -131,6 +131,8 @@ section > header { display: flex; align-items: center; justify-content: space-be
 .setting label { font-weight: 600; }
 .setting input[type=checkbox] { width: 20px; height: 20px; accent-color: var(--accent); }
 .setting input[type=number] { width: 84px; }
+.damagedline { color: var(--bad); margin-top: 4px; }
+.damagedline button { padding: 0 8px; }
 
 #status { grid-column: 1 / -1; background: var(--side); border-top: 1px solid var(--line); padding: 7px 16px; display: flex; gap: 16px; align-items: center; color: var(--dim); min-height: 36px; }
 #status > :first-child { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

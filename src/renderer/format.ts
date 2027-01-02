@@ -42,7 +42,7 @@ export function updateText(u: UpdateState): string {
 export function progressText(p: Progress): string {
   if (p.action === 'scan' && ui.view?.ready && ui.view.refreshing) return 'Checking for changes';
   if (p.action === 'scan') return p.total ? `${SCAN_STEPS[p.step]}, ${p.done + 1} of ${p.total}` : SCAN_STEPS[p.step];
-  const verb = { backup: 'Backing up', restore: 'Restoring', move: 'Moving' }[p.action];
+  const verb = { backup: 'Backing up', restore: 'Restoring', move: 'Moving', check: 'Checking the backups of' }[p.action];
   const onButton = ui.page !== 'settings' && ui.page !== 'game'; // the list shows the count on its main button
   return p.count && !onButton ? `${batchText(p)}: ${p.name}` : `${verb} ${p.name}`;
 }

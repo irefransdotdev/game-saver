@@ -21,6 +21,7 @@ else {
   app.on('second-instance', showWindow);
   app.on('before-quit', (e) => {
     state.quitting = true;
+    state.engine?.stopCheck(); // it only reads, so quitting need not wait for all of it
     if (!state.engine?.activity) return;
     e.preventDefault(); // never stop halfway through a backup or restore
     state.engine.idle().then(() => app.quit());

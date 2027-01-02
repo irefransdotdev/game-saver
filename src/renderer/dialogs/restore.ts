@@ -6,7 +6,9 @@ import { dialog, field, h, options } from '../dom.ts';
 import { REASONS, date, person, plural, size } from '../format.ts';
 import { run, saver, toast } from '../state.ts';
 
-export function openRestore(g: GameView, chosen = g.backups[0].id): void {
+export function openRestore(g: GameView, chosen?: string): void {
+  const good = g.backups.filter((b) => !b.damaged); // a damaged one cannot be restored, so it is not offered
+  chosen ??= good[0].id;
   const info = h('div'), who = h('div');
   const restoreButton = h('button', { class: 'primary', type: 'button', disabled: true }, 'Restore');
   let request = 0, target: HTMLSelectElement | null = null, source: HTMLSelectElement | null = null, plan: RestorePreview | null = null;
@@ -60,7 +62,7 @@ export function openRestore(g: GameView, chosen = g.backups[0].id): void {
   }
 
   const select = h('select', { id: 'restore-pick', onchange: () => pick(select.value) },
-    options(g.backups.map((b): [string, string] => {
+    options(good.map((b): [string, string] => {
       const tags = [b === latestBackup(g.backups) && 'latest', REASONS[b.reason]?.toLowerCase()].filter(Boolean).join(', ');
       return [b.id, `${date(b.createdAt)}, ${size(b.bytes)}${tags && ` (${tags})`}`];
     }), chosen));

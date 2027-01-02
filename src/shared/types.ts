@@ -72,7 +72,7 @@ export interface Snapshot extends SnapshotData { id: string; dir: string }
 export interface Count { done: number; total: number | null }
 export type OnProgress = (count: { done: number; total: number }) => void;
 
-export type Action = 'backup' | 'restore' | 'move';
+export type Action = 'backup' | 'restore' | 'move' | 'check';
 export type ScanStep = 'library' | 'check' | 'download' | 'prepare' | 'games' | 'end';
 export interface ScanProgress extends Count { action: 'scan'; step: ScanStep }
 export interface CopyProgress extends Count { action: Action; appid?: number; name?: string; index?: number; count?: number }
@@ -165,6 +165,12 @@ export interface RestorePreview {
   steamCloud: boolean;
   ownerInside: boolean;
 }
+
+export interface DamagedBackup extends GameRef { id: string; createdAt: number }
+/** checked counts the backups that could be read, damaged ones included. unreadable ones are not known to be either. */
+export interface CheckResult { checked: number; damaged: DamagedBackup[]; unreadable: number }
+/** The check that is running, in backups, and the last one that finished. */
+export interface CheckState { running: { done: number; total: number } | null; last: (CheckResult & { at: number }) | null }
 
 export interface Stored { games: number; snapshots: number; bytes: number }
 export interface LocationPlan extends Stored { dir: string; from: string }

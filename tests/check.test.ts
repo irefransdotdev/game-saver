@@ -1,0 +1,170 @@
+import assert from 'node:assert/strict';
+import { renameSync } from 'node:fs';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import test from 'node:test';
+import type { TestContext } from 'node:test';
+import { listSnapshots, prune } from '../src/main/engine/backup.ts';
+import { Engine } from '../src/main/engine/engine.ts';
+import { installGame, makeWorld, must, noRegistry, put, tree } from './helpers.ts';
+import type { ManifestGames, Progress, RegistryAccess } from '../src/shared/types.ts';
+
+const DB = (reg: string[]): { games: ManifestGames } & Record<string, unknown> => ({ version: 1, etag: null, checkedAt: Date.now(), total: 5000, games: { 500: [{ name: 'Test Game', primary: true, files: ['<winDocuments>/Test Game'], registry: reg }] } });
+
+async function setup(t: TestContext, { reg = [], registry = noRegistry }: { reg?: string[]; registry?: RegistryAccess } = {}) {
+  const w = await makeWorld(t);
+  const game = await installGame(w.env, 500, 'Test Game', 'Test Game');
+  const dataDir = path.join(w.dir, 'data');
+  await put(path.join(dataDir, 'save-database.json'), JSON.stringify(DB(reg)));
+  await put(path.join(dataDir, 'settings.json'), JSON.stringify({ backupDir: w.backupDir, keep: 3 }));
+  const running = new Set<number>();
+  const sys = { readSystemEnv: async () => w.env, readRunningApps: async () => new Set(running), registry };
+  const engine = new Engine({ dataDir, sys, pollMs: 15, settle: { intervalMs: 20, maxMs: 500 } });
+  t.after(() => engine.watcher.stop());
+  const save = path.join(w.env.documents, 'Test Game', 'a.sav');
+  const snaps = () => listSnapshots(w.backupDir, game);
+  /** Writes the save and backs it up, returning the new backup and its stored copy. */
+  const backUp = async (content: string) => {
+    await put(save, content);
+    assert.equal((await engine.backup(500)).status, 'created');
+    const [snap] = await snaps();
+    return { ...snap, stored: path.join(snap.dir, 'files', 'winDocuments', 'Test Game', 'a.sav') };
+  };
+  await put(save, 'start');
+  await engine.init();
+  return { ...w, game, engine, save, snaps, backUp, state: () => must(engine.games.get(500)) };
+}
+
+const flags = async (s: Awaited<ReturnType<typeof setup>>) => (await s.snaps()).map((x) => x.damaged === true);
+
+test('a healthy set is read and nothing is written', async (t) => {
+  const s = await setup(t);
+  await s.backUp('one'); await s.backUp('two');
+  const before = await tree(s.backupDir);
+  const seen: Progress[] = [];
+  s.engine.on('progress', (p) => seen.push(p));
+  assert.deepEqual(await s.engine.checkBackups(), { checked: 2, damaged: [], unreadable: 0 });
+  assert.deepEqual(await tree(s.backupDir), before);
+  assert.deepEqual(seen.map((p) => [p.action, p.done, p.total]), [['check', 0, 2], ['check', 1, 2], ['check', 0, 0]]);
+  assert.equal(s.engine.checkState.running, null);
+  assert.equal(must(s.engine.checkState.last).checked, 2);
+});
+
+test('changed content and a missing file are damage, and the mark goes once the file is right again', async (t) => {
+  const s = await setup(t);
+  const one = await s.backUp('one'), two = await s.backUp('two');
+  await put(two.stored, 'owt'); // the same size
+  await fs.rm(one.stored);
+  const result = await s.engine.checkBackups();
+  assert.deepEqual(result.damaged, [two, one].map((b) => ({ appid: 500, name: 'Test Game', id: b.id, createdAt: b.createdAt })));
+  assert.equal(result.checked, 2);
+  assert.deepEqual(await flags(s), [true, true]);
+  assert.deepEqual(s.state().backups.map((b) => b.damaged), [true, true]);
+
+  await put(two.stored, 'two');
+  assert.equal((await s.engine.checkBackups()).damaged.length, 1);
+  assert.deepEqual(await flags(s), [false, true]);
+  assert.equal('damaged' in JSON.parse(await fs.readFile(path.join(two.dir, 'snapshot.json'), 'utf8')), false);
+});
+
+test('a damaged .reg file is damage', async (t) => {
+  const registry: RegistryAccess = { exists: async () => true, export: (key, file) => fs.writeFile(file, `[${key.replace('HKCU', 'HKEY_CURRENT_USER')}]\r\n`, 'utf16le'), import: async () => {} };
+  const s = await setup(t, { reg: ['HKCU/Software/Test Game'], registry });
+  const snap = await s.backUp('one');
+  assert.equal((await s.engine.checkBackups()).damaged.length, 0);
+  await fs.appendFile(path.join(snap.dir, 'registry', '0.reg'), 'x');
+  assert.equal((await s.engine.checkBackups()).damaged.length, 1);
+  assert.deepEqual(await flags(s), [true]);
+});
+
+test('a copy that cannot be read is not damage and leaves the mark as it was', async (t) => {
+  const s = await setup(t);
+  const snap = await s.backUp('one');
+  await fs.rm(snap.stored); await fs.mkdir(snap.stored); // reading a folder fails, but not as a missing file does
+  assert.deepEqual(await s.engine.checkBackups(), { checked: 0, damaged: [], unreadable: 1 });
+  assert.deepEqual(await flags(s), [false]);
+
+  await fs.rmdir(snap.stored);
+  await s.engine.checkBackups();
+  await fs.mkdir(snap.stored);
+  assert.equal((await s.engine.checkBackups()).unreadable, 1);
+  assert.deepEqual(await flags(s), [true]);
+});
+
+test('an unavailable drive fails the check, and one unplugged midway marks nothing', async (t) => {
+  const s = await setup(t);
+  await s.backUp('one'); await s.backUp('two');
+  const away = `${s.backupDir} unplugged`;
+  // Gone after the first backup was read, and before the second.
+  const unplug = (p: Progress) => { if (p.action === 'check' && p.done === 1) renameSync(s.backupDir, away); };
+  s.engine.on('progress', unplug);
+  assert.deepEqual(await s.engine.checkBackups(), { checked: 1, damaged: [], unreadable: 1 });
+  s.engine.off('progress', unplug);
+  await fs.rename(away, s.backupDir);
+  assert.deepEqual(await flags(s), [false, false]);
+
+  s.engine.settings = { ...s.engine.settings, backupDir: 'Q:\\No such drive' };
+  await assert.rejects(s.engine.checkBackups(), /Drive Q:\\ is not available/);
+});
+
+test('after damage to the latest, the game is not ok and a fresh backup can be made', async (t) => {
+  const s = await setup(t);
+  const snap = await s.backUp('one');
+  assert.equal(s.state().status, 'ok');
+  await put(snap.stored, 'bad');
+  await s.engine.checkBackups();
+  assert.equal(s.state().status, 'changed');
+  assert.equal((await s.engine.backup(500)).status, 'created'); // same times and same content as the damaged one
+  assert.equal(s.state().status, 'ok');
+  assert.deepEqual(await flags(s), [false, true]);
+});
+
+test('damaged backups do not use up the keep limit and are not removed', async (t) => {
+  const s = await setup(t);
+  const one = await s.backUp('one'), two = await s.backUp('two');
+  await put(two.stored, 'bad');
+  await s.engine.checkBackups();
+  await s.backUp('three'); await s.backUp('four'); await s.backUp('five');
+  const left = (await s.snaps()).map((x) => x.id);
+  assert.ok(left.includes(two.id) && !left.includes(one.id));
+  assert.equal(left.length, 4); // three good ones and the damaged one
+  await prune(s.backupDir, s.game, 1);
+  assert.deepEqual(await flags(s), [false, true]);
+});
+
+test('a damaged backup cannot be restored, shared or pinned, but can be unpinned', async (t) => {
+  const s = await setup(t);
+  const snap = await s.backUp('one');
+  await s.engine.pin(500, snap.id, true);
+  await put(snap.stored, 'bad');
+  await s.engine.checkBackups();
+  await put(snap.stored, 'one'); // still refused until a check says it is fine
+  await put(s.save, 'now');
+  await assert.rejects(s.engine.previewRestore(500, snap.id), /damaged/);
+  await assert.rejects(s.engine.restore(500, snap.id), /damaged, so nothing was restored/);
+  await assert.rejects(s.engine.share(500, snap.id, undefined, path.join(s.dir, 'a.gamesave')), /cannot be shared/);
+  await assert.rejects(s.engine.pin(500, snap.id, true), /cannot be pinned/);
+  assert.equal(await fs.readFile(s.save, 'utf8'), 'now');
+  assert.equal((await s.snaps()).length, 1);
+  await s.engine.pin(500, snap.id, false);
+  assert.deepEqual([(await s.snaps())[0].pinned, ...await flags(s)], [false, true]);
+});
+
+test('an automatic backup runs between two checked backups, and one removed meanwhile is skipped', async (t) => {
+  const s = await setup(t);
+  await s.backUp('one'); await s.backUp('two'); await s.backUp('three');
+  await put(s.save, 'four');
+  const order: string[] = [];
+  let auto: Promise<unknown> | undefined;
+  s.engine.on('activity', () => {
+    const a = s.engine.activity;
+    if (!a) return;
+    order.push(a.action);
+    auto ??= s.engine.backup(500, 'auto'); // asked for while the first one is being read
+  });
+  const result = await s.engine.checkBackups();
+  await auto;
+  assert.deepEqual(order.slice(0, 3), ['check', 'backup', 'check']);
+  // The backup pruned the oldest one, which the check had not reached yet.
+  assert.deepEqual(result, { checked: 2, damaged: [], unreadable: 0 });
+});
