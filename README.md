@@ -2,7 +2,7 @@
 
 A Windows desktop app that finds your Steam games' saves, backs them up to a local drive, and restores them. A local version of Steam Cloud.
 
-![Backing up every game, an automatic backup after closing one, and restoring a save](docs/demo.gif)
+![Backing up every game, an automatic backup after closing one, restoring a save, and checking a damaged backup again](docs/demo.gif)
 
 ## Download
 
