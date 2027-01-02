@@ -168,3 +168,51 @@ test('an automatic backup runs between two checked backups, and one removed mean
   // The backup pruned the oldest one, which the check had not reached yet.
   assert.deepEqual(result, { checked: 2, damaged: [], unreadable: 0 });
 });
+
+test('quick look: a missing, renamed or cut short file is found once, and a put right one is cleared on Rescan', async (t) => {
+  const s = await setup(t);
+  const one = await s.backUp('one'), two = await s.backUp('two');
+  const told: string[][] = [];
+  s.engine.on('backups-damaged', (found) => told.push(found.map((b) => b.id)));
+  const before = await tree(s.backupDir);
+  assert.deepEqual(await s.engine.quickLook({ recheck: true }), []);
+  assert.deepEqual(await tree(s.backupDir), before);                    // nothing written when all is well
+
+  await fs.rename(two.stored, `${two.stored}.test`);
+  await put(one.stored, 'on');
+  assert.deepEqual((await s.engine.quickLook()).map((b) => b.id), [two.id, one.id]);
+  assert.deepEqual(s.state().backups.map((b) => b.damaged), [true, true]);
+  assert.equal(s.state().status, 'changed');
+  assert.deepEqual(await s.engine.quickLook({ recheck: true }), []);    // known already
+  assert.deepEqual(told, [[two.id, one.id]]);
+
+  await fs.rename(`${two.stored}.test`, two.stored);
+  await s.engine.quickLook();
+  assert.deepEqual(await flags(s), [true, true]);                       // only Rescan reads marked ones again
+  await s.engine.quickLook({ recheck: true });
+  assert.deepEqual(await flags(s), [false, true]);
+});
+
+test('quick look: changed contents of the same size are left to the full check, whose result stays in step', async (t) => {
+  const s = await setup(t);
+  const one = await s.backUp('one'), two = await s.backUp('two');
+  await put(one.stored, 'eno');
+  assert.deepEqual(await s.engine.quickLook({ recheck: true }), []);
+  assert.equal((await s.engine.checkBackups()).damaged.length, 1);
+  await fs.rm(two.stored);
+  await s.engine.quickLook({ recheck: true });
+  assert.deepEqual(must(s.engine.checkState.last).damaged.map((b) => b.id), [one.id, two.id]);
+  await put(one.stored, 'one');
+  await s.engine.quickLook({ recheck: true });
+  assert.deepEqual(must(s.engine.checkState.last).damaged.map((b) => b.id), [two.id]);
+});
+
+test('quick look: an unavailable drive and a copy that cannot be read mark nothing', async (t) => {
+  const s = await setup(t);
+  const snap = await s.backUp('one');
+  await fs.rm(snap.stored); await fs.mkdir(snap.stored);
+  assert.deepEqual(await s.engine.quickLook(), []);
+  assert.deepEqual(await flags(s), [false]);
+  s.engine.settings = { ...s.engine.settings, backupDir: 'Q:\\No such drive' };
+  await s.engine.quickLook().then((found) => assert.deepEqual(found, []), () => {});
+});

@@ -65,6 +65,21 @@ export async function isIntact(snapshot: Snapshot): Promise<boolean> {
   return intact;
 }
 
+/** A quick look that opens no file: false when a stored copy is gone or has another size. What cannot be seen is not called damage. */
+export async function looksWhole(snapshot: Snapshot): Promise<boolean> {
+  const stored = [
+    ...snapshot.files.map((f) => ({ file: win.join(snapshot.dir, 'files', f.root, ...f.rel.split('/')), size: f.size })),
+    ...snapshot.registry.map((r) => ({ file: win.join(snapshot.dir, 'registry', r.file), size: null })),
+  ];
+  let whole = true;
+  await pool(stored, async ({ file, size }) => {
+    if (!whole) return;
+    try { const s = await fs.stat(file); if (s.isFile() && size !== null && s.size !== size) whole = false; }
+    catch (e) { if (errorCode(e) === 'ENOENT') whole = false; }
+  });
+  return whole;
+}
+
 interface RestoreJob extends PlanOptions {
   snapshot: Snapshot;
   game: Game;

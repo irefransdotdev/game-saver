@@ -1,4 +1,5 @@
-// What is said after catching up on games played while the app was closed.
+// What notifications say about several games at once.
+import type { DamagedBackup } from './types.ts';
 
 /** "A", "A and B", "A, B and C", then "A, B, C and 2 more". Notifications have little room. */
 export function listNames(names: string[]): string {
@@ -11,5 +12,15 @@ export function catchUpNotice(names: string[]): { title: string; text: string } 
   return {
     title: `Caught up on ${names.length.toLocaleString()} ${one ? 'game' : 'games'}`,
     text: `${listNames(names)} changed while Game Saver was closed. ${one ? 'Its' : 'Their'} saves are backed up now.`,
+  };
+}
+
+/** page: where a click leads, when it is about one game. */
+export function damagedNotice(found: DamagedBackup[]): { title: string; text: string; page?: string } {
+  const games = [...new Map(found.map((b) => [b.appid, b.name]))], n = found.length;
+  return {
+    title: n === 1 ? 'A backup is damaged' : `${n.toLocaleString()} backups are damaged`,
+    text: `Files are missing or incomplete in ${n === 1 ? 'a backup' : 'backups'} of ${listNames(games.map(([, name]) => name))}. Click to see ${n === 1 ? 'it' : 'them'}.`,
+    page: games.length === 1 ? `game-${games[0][0]}` : undefined,
   };
 }

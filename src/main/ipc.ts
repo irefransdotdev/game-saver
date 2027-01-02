@@ -30,7 +30,7 @@ const handlers: Handlers = {
     forgetPictures();
     await state.engine.scan({ fresh: true });
   },
-  rescan: () => state.engine.scan(),
+  async rescan() { await state.engine.scan(); await state.engine.quickLook({ recheck: true }).catch(() => {}); }, // an unavailable drive is shown elsewhere
   refreshDatabase: () => state.engine.scan({ refreshDatabase: true }),
   backup: (appid) => state.engine.backup(appid),
   backupAll: () => state.engine.backupAll(),

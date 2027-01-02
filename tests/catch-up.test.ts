@@ -4,7 +4,7 @@ import test from 'node:test';
 import type { TestContext } from 'node:test';
 import { listSnapshots } from '../src/main/engine/backup.ts';
 import { Engine } from '../src/main/engine/engine.ts';
-import { catchUpNotice } from '../src/shared/catch-up.ts';
+import { catchUpNotice, damagedNotice } from '../src/shared/catch-up.ts';
 import { installGame, makeWorld, must, noRegistry, put } from './helpers.ts';
 import type { ManifestGames, Progress } from '../src/shared/types.ts';
 
@@ -97,4 +97,10 @@ test('wording for one, two and many games', () => {
   assert.match(catchUpNotice(['A', 'B', 'C']).text, /^A, B and C changed/);
   assert.equal(catchUpNotice(['A', 'B', 'C', 'D', 'E']).title, 'Caught up on 5 games');
   assert.match(catchUpNotice(['A', 'B', 'C', 'D', 'E']).text, /^A, B, C and 2 more changed/);
+});
+
+test('damaged backups: one notification names the games and leads to the only one', () => {
+  const b = (appid: number, name: string, id: string) => ({ appid, name, id, createdAt: 1 });
+  assert.deepEqual(damagedNotice([b(1, 'A', 'x')]), { title: 'A backup is damaged', text: 'Files are missing or incomplete in a backup of A. Click to see it.', page: 'game-1' });
+  assert.deepEqual(damagedNotice([b(1, 'A', 'x'), b(1, 'A', 'y'), b(2, 'B', 'x')]), { title: '3 backups are damaged', text: 'Files are missing or incomplete in backups of A and B. Click to see them.', page: undefined });
 });

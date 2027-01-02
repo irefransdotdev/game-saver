@@ -1,7 +1,7 @@
 // Creates the engine, connects it to the window and tray, and runs the first check.
 import { app } from 'electron';
 import fs from 'node:fs';
-import { catchUpNotice, listNames } from '../shared/catch-up.ts';
+import { catchUpNotice, damagedNotice, listNames } from '../shared/catch-up.ts';
 import { errorMessage } from '../shared/errors.ts';
 import type { Env, SystemAccess } from '../shared/types.ts';
 import { saveLastView } from './data/cache.ts';
@@ -28,6 +28,10 @@ export function createEngine(): void {
   state.engine.on('saves-missing', (g) => {
     send('saves-missing', g);
     notify('Saves are missing', `${g.name} has no saves on this PC any more. Click to restore your last backup.`, 'error', `game-${g.appid}`);
+  });
+  state.engine.on('backups-damaged', (found) => {
+    const { title, text, page } = damagedNotice(found);
+    notify(title, text, 'error', page);
   });
   state.engine.on('auto-backup', (r) => {
     send('auto-backup', r);
@@ -70,7 +74,7 @@ async function init(): Promise<void> {
   } catch (e) { state.startError = errorMessage(e); }
   updateTray();
   send('changed');
-  if (state.ready && !caughtUp) { caughtUp = true; void catchUp(); } // not awaited: it must not delay the start
+  if (state.ready && !caughtUp) { caughtUp = true; void catchUp().then(() => state.engine.quickLook()).catch(() => {}); } // not awaited: it must not delay the start
 }
 
 /** Runs the first check, or tries again after it failed. */
