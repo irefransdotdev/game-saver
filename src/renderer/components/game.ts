@@ -67,7 +67,7 @@ export function buttons(g: GameView, inPage = false): HTMLElement {
   const locked = busy !== null;
   const done = locked ? null : finishedAgo(g.appid);
   const allDamaged = g.backups.every((b) => b.damaged);
-  const restore = g.backups.length > 0 && h('button', { class: `do-restore ${!inPage && backupToRestore(g) ? 'rescue' : 'outline'}`, 'data-key': `restore-${g.appid}`, 'aria-label': `Restore ${g.name}`, disabled: locked || g.running || allDamaged, title: allDamaged ? 'Every backup of this game is damaged' : g.running && 'Close the game first', onclick: () => openRestore(g) }, icon('restore'), 'Restore');
+  const restore = g.backups.length > 0 && h('button', { class: `do-restore ${!inPage && backupToRestore(g) ? 'rescue' : 'outline'}`, 'data-key': `restore-${g.appid}`, 'aria-label': `Restore ${g.name}`, disabled: locked || allDamaged, title: allDamaged && 'Every backup of this game is damaged', onclick: () => openRestore(g) }, icon('restore'), 'Restore');
   const save = hasSaves(g) && h('button', { class: `do-backup ${inPage ? 'primary' : needsBackup(g) ? 'wanted' : ''} ${done !== null ? 'done' : ''}`, 'data-key': `backup-${g.appid}`, 'aria-label': `Back up ${g.name}`, ...offWhileAway(locked || done !== null), onclick: () => backup(g) }, locked ? spinner() : done !== null ? startedAgo(icon('ok'), done) : icon('save'), busy ?? (done !== null ? 'Done' : 'Back up'));
   return h('div', { class: inPage ? 'actions' : 'actions columns' }, restore, save);
 }

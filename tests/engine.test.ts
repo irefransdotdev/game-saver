@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs/promises';
 import { once } from 'node:events';
 import path from 'node:path';
@@ -72,7 +72,7 @@ test('restore saves the current state first, keeps extra files, and can be undon
   await put(f, 'new progress'); await put(path.join(s.saves, 'extra.sav'), 'extra');
   const { currentSavedAt, backupSavedAt, ...preview } = await s.engine.previewRestore(500, old.id);
   assert.ok(currentSavedAt >= backupSavedAt && backupSavedAt > 0);
-  assert.deepEqual({ ...preview, createdAt: 0 }, { createdAt: 0, files: 1, registry: 0, replaces: 1, steamCloud: false, ownerInside: false, identical: false, currentIn: null });
+  assert.deepEqual({ ...preview, createdAt: 0 }, { createdAt: 0, files: 1, registry: 0, replaces: 1, steamCloud: false, playing: false, ownerInside: false, identical: false, currentIn: null });
   await fs.chmod(f, 0o444);                                             // read-only saves must still restore
   await s.engine.restore(500, old.id);
   assert.equal(await fs.readFile(f, 'utf8'), 'old');
@@ -157,6 +157,67 @@ test('the active backup is the one that matches the saves, and backing those up 
   assert.equal(active(), null);
 });
 
+test('when a restore fails after files were replaced, every file goes back', async (t) => {
+  const key = 'HKEY_CURRENT_USER/Software/Test Game';
+  let fail = false; const imported: string[] = [];
+  const registry: RegistryAccess = {
+    exists: async () => true,
+    export: async (_, file) => { await fs.writeFile(file, 'settings'); },
+    import: async (file) => { imported.push(path.basename(file)); if (fail) { fail = false; throw new Error('The registry said no.'); } },
+  };
+  const s = await setup(t, { reg: [key], registry });
+  const a = await put(path.join(s.saves, 'a.sav'), 'a1'), z = await put(path.join(s.saves, 'z.sav'), 'z1');
+  await s.engine.init(); await s.engine.backup(500);
+  const [one] = await s.snaps();
+  assert.equal(one.registry.length, 1);
+  await put(a, 'a2'); await fs.rm(z);
+  fail = true;
+  await assert.rejects(s.engine.restore(500, one.id), /Nothing was changed\. The registry said no/);
+  assert.equal(await fs.readFile(a, 'utf8'), 'a2');
+  assert.deepEqual(await fs.readdir(s.saves), ['a.sav']); // z was not there before, so it is gone again
+  assert.equal(imported.length, 2); // tried, then put back
+  await s.engine.restore(500, one.id);
+  assert.deepEqual([await fs.readFile(a, 'utf8'), await fs.readFile(z, 'utf8')], ['a1', 'z1']);
+});
+
+/** Keeps a file open the way a game can, until the returned function is called. */
+async function holdOpen(file: string, share: string): Promise<() => Promise<void>> {
+  const ps = spawn('powershell', ['-NoProfile', '-Command', `$f = [IO.File]::Open('${file}', 'Open', 'ReadWrite', '${share}'); 'open'; [Console]::In.ReadLine(); $f.Close()`]);
+  await once(ps.stdout, 'data');
+  return async () => { const closed = once(ps, 'exit'); ps.stdin.end('\n'); await closed; };
+}
+
+test('restoring while the game runs: replaces everything, or nothing when the game has a save open', async (t) => {
+  const s = await setup(t);
+  const a = await put(path.join(s.saves, 'a.sav'), 'a1'), z = await put(path.join(s.saves, 'z.sav'), 'z1');
+  await s.engine.init(); await s.engine.backup(500);
+  const [one] = await s.snaps();
+  await put(a, 'a2'); await put(z, 'z2');
+  const read = async () => [await fs.readFile(a, 'utf8'), await fs.readFile(z, 'utf8')];
+  const before = await fs.readdir(s.saves);
+
+  s.running.add(500);
+  assert.equal((await s.engine.previewRestore(500, one.id)).playing, true);
+  for (const share of ['None', 'Read', 'ReadWrite', 'ReadWrite, Delete']) {
+    const release = await holdOpen(z, share);
+    assert.equal(await s.engine.restore(500, one.id, undefined, true), 'in use', share);
+    await release();
+    assert.deepEqual(await read(), ['a2', 'z2'], share);
+    assert.deepEqual(await fs.readdir(s.saves), before, share); // nothing left behind
+  }
+  assert.ok((await s.snaps()).length <= 2);
+  const result = await s.engine.restore(500, one.id, undefined, true);
+  assert.ok(result !== 'in use' && result.active);
+  assert.deepEqual(await read(), ['a1', 'z1']);
+  assert.deepEqual(await fs.readdir(s.saves), before);
+
+  s.running.clear();
+  await put(z, 'z3');
+  const release = await holdOpen(z, 'Read');
+  await assert.rejects(s.engine.restore(500, one.id), /Nothing was changed\. z\.sav is open in another program/);
+  await release();
+});
+
 test('damaged or tampered backups change nothing', async (t) => {
   const s = await setup(t);
   const f = await put(path.join(s.saves, 'a.sav'), 'good');
@@ -173,13 +234,13 @@ test('damaged or tampered backups change nothing', async (t) => {
   assert.equal((await s.snaps()).length, 1);
 });
 
-test('restore is blocked while running, and for install-folder saves until reinstalled', async (t) => {
+test('a restore asks again when the game has started, and install-folder saves wait until it is reinstalled', async (t) => {
   const s = await setup(t, { files: ['<base>/save'] });
   await put(path.join(s.game.installPath, 'save', '1'), 'x');
   await s.engine.init(); await s.engine.backup(500);
   const [snap] = await s.snaps();
   s.running.add(500);
-  await assert.rejects(s.engine.restore(500, snap.id), /Close Test Game/);
+  await assert.rejects(s.engine.restore(500, snap.id), /Test Game has started/);
   s.running.clear();
   await fs.rm(path.join(s.env.steamPath, 'steamapps'), { recursive: true });
   await s.engine.scan();

@@ -6,7 +6,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { filesOfAccount, listAccounts, mentionsAccount, snapshotAccounts } from '../steam/accounts.ts';
 import { copyBackups, createSnapshot, gameFolder, getSnapshot, hashRegistry, holdsSaves, importSnapshot, listBackedUpGames, listSnapshots, listTrash, looksUnchanged, measureBackups, sameRegistry, setDamaged, setPinned, writeJson } from './backup.ts';
 import { isInside, isTooBroad, locateSaves, saveLocationChecker } from './locate.ts';
-import { DAMAGED, findProblem, isIntact, planRestore, restoreSnapshot, targetsOf } from './restore.ts';
+import { DAMAGED, findProblem, isIntact, isLocked, planRestore, restoreSnapshot, targetsOf } from './restore.ts';
 import { exportShare } from './share.ts';
 import { FolderInUse, moveToTrash, purgeTrash, recoverFromTrash, removeTrashed, trashItems } from './trash.ts';
 import { cleanName, readInstalledGames, readRememberedIds, rememberedGames } from '../steam/library.ts';
@@ -461,9 +461,10 @@ export class Engine extends EventEmitter<EngineEvents> {
 
   // --- restore ---
 
-  async #assertNotRunning(game: Game): Promise<void> {
+  /** Asks Steam now, as the watcher looks only every few seconds. */
+  async #playing(game: Game): Promise<boolean> {
     const now = await this.sys.readRunningApps(this.#watched());
-    if ([game.appid, ...game.aliases].some((id) => now.has(id))) throw new Error(`Close ${game.name} before restoring.`);
+    return [game.appid, ...game.aliases].some((id) => now.has(id));
   }
 
   #named(id: number): Account { return { id, name: this.accounts.find((a) => a.id === id)?.name ?? '' }; }
@@ -503,7 +504,7 @@ export class Engine extends EventEmitter<EngineEvents> {
     const now = move ? null : await this.#locate(game);
     const holds = async (s: Snapshot) => now !== null && holdsSaves(s, now, this.sys.registry).catch(() => false); // in use: not known to be the same
     const identical = await holds(snapshot);
-    return { createdAt: snapshot.createdAt, files: files.length, registry: snapshot.registry.length, replaces, currentSavedAt, backupSavedAt, steamCloud,
+    return { createdAt: snapshot.createdAt, files: files.length, registry: snapshot.registry.length, replaces, currentSavedAt, backupSavedAt, steamCloud, playing: await this.#playing(game),
       identical, currentIn: identical || !replaces ? null : (await this.#alreadyIn(game, await this.#withTargets(await this.#locate(game), snapshot, targetsOf(files, game, this.env))))?.createdAt ?? null,
       ownerInside: move !== undefined && await mentionsAccount(files.map((f) => f.stored), move.from) };
   }
@@ -531,21 +532,24 @@ export class Engine extends EventEmitter<EngineEvents> {
     return located;
   }
 
-  restore(appid: number, id: string, requested?: Move): Promise<RestoreResult> {
+  /** playing: the user was told that the game is running. 'in use': it has its saves open, so nothing was changed. */
+  restore(appid: number, id: string, requested?: Move, playing = false): Promise<RestoreResult | 'in use'> {
     return this.#working('restore', this.games.get(appid)?.game.name ?? '', async () => {
       const { game } = this.#state(appid);
-      await this.#assertNotRunning(game);
+      const running = await this.#playing(game);
+      if (running && !playing) throw new Error(`${game.name} has started. Choose Restore again.`);
       const { snapshot, allowed, move } = await this.#prepare(game, id, requested);
       let kept = false;
-      const { restored } = await restoreSnapshot({
+      const result = await restoreSnapshot({
         snapshot, move, allowed, game, env: this.env, registry: this.sys.registry, onProgress: this.#progress(game, 'restore'),
         backupCurrent: async (targets) => {
           const saves = await this.#withTargets(await this.#locate(game), snapshot, targets);
           if (!await this.#alreadyIn(game, saves)) kept = (await this.#snapshot(game, saves, 'pre-restore')).status === 'created';
         },
-      });
+      }).catch((e: unknown) => { if (running && isLocked(e)) return null; throw e; });
       await this.#update(game);
-      return { restored, kept, active: !move && this.#state(appid).active !== null };
+      if (!result) return 'in use';
+      return { restored: result.restored, kept, active: !move && this.#state(appid).active !== null };
     });
   }
 

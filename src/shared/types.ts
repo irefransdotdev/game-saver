@@ -210,6 +210,8 @@ export interface RestorePreview {
   currentSavedAt: number;
   backupSavedAt: number;
   steamCloud: boolean;
+  /** The game is running, so it may still write over what is restored. */
+  playing: boolean;
   ownerInside: boolean;
   /** The backup holds exactly the saves on this PC, so there is nothing to restore. */
   identical: boolean;

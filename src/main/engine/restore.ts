@@ -1,4 +1,5 @@
 import fs from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import { hashFile, pool } from './backup.ts';
 import { retarget } from '../steam/accounts.ts';
@@ -8,6 +9,8 @@ import type { Env, Game, Move, OnProgress, PortablePath, Problem, RegistryAccess
 import { errorCode, errorMessage } from '../../shared/errors.ts';
 
 const win = path.win32;
+/** What a restored file is called until all of them are ready. */
+const TMP = '.gamesaver-tmp';
 
 /** A file to restore: where its copy is stored and where it goes. */
 export interface PlannedFile extends StoredFile { target: string; stored: string }
@@ -112,32 +115,89 @@ interface RestoreJob extends PlanOptions {
   onProgress?: OnProgress;
 }
 
+const LOCKED = ['EBUSY', 'EPERM', 'EACCES'];
+/** True when Windows refused because another program, such as the game itself, has a file open. */
+export const isLocked = (e: unknown): boolean => LOCKED.includes(errorCode(e)) || (e instanceof Error && e.cause !== undefined && isLocked(e.cause));
+
+/** Other programs, such as a virus scanner, often hold a file for a moment only. */
+async function patiently(work: () => Promise<void>): Promise<void> {
+  for (let attempt = 1; ; attempt++) {
+    try { await work(); return; } catch (e) {
+      if (attempt >= 4 || !LOCKED.includes(errorCode(e))) throw e;
+      await new Promise<void>((r) => { setTimeout(r, 100 * attempt); });
+    }
+  }
+}
+
+const exists = async (file: string) => (await fs.stat(file).catch(() => null)) !== null;
+
+/** Windows refuses to rename a file that is in use, also to its own name. */
+async function assertReplaceable(files: PlannedFile[]): Promise<void> {
+  await pool(files, async ({ target }) => {
+    if (!await exists(target)) return;
+    try { await patiently(() => fs.rename(target, target)); } catch (e) {
+      throw new Error(`Nothing was changed. ${win.basename(target)} is open in another program.`, { cause: e });
+    }
+  });
+}
+
+/** Puts every prepared file in place, then the registry saves. If one fails, all of them go back to how they were. */
+async function replaceAll(files: PlannedFile[], snapshot: Snapshot, registry: RegistryAccess): Promise<void> {
+  const undo: (() => Promise<unknown>)[] = [];
+  const old = (f: PlannedFile) => `${f.target}.gamesaver-old`;
+  const dir = await fs.mkdtemp(win.join(os.tmpdir(), 'game-saver-'));
+  let whole = true; // all files are from the same save, the new one or the old one
+  try {
+    for (const f of files) {
+      if (await exists(f.target)) {
+        await fs.rm(old(f), { force: true });
+        await fs.link(f.target, old(f)).catch(() => fs.copyFile(f.target, old(f))); // not every drive has links
+        await fs.chmod(f.target, 0o666).catch(() => {});
+        await patiently(() => fs.rename(`${f.target}${TMP}`, f.target));
+        undo.push(() => patiently(() => fs.rename(old(f), f.target)));
+      } else {
+        await fs.rename(`${f.target}${TMP}`, f.target);
+        undo.push(() => fs.rm(f.target, { force: true }));
+      }
+    }
+    for (const [i, r] of snapshot.registry.entries()) {
+      const before = win.join(dir, `${i}.reg`);
+      if (await registry.exists(r.key)) { await registry.export(r.key, before); undo.push(() => registry.import(before)); }
+      await registry.import(win.join(snapshot.dir, 'registry', r.file));
+    }
+  } catch (e) {
+    for (const back of undo.reverse()) await back().catch(() => { whole = false; });
+    throw new Error(whole ? `Nothing was changed. ${errorMessage(e)}` : `Restore stopped part way: ${errorMessage(e)} Your earlier saves are in your backups.`, { cause: e });
+  } finally {
+    if (whole) for (const f of files) await fs.rm(old(f), { force: true }).catch(() => {});
+    await fs.rm(dir, { recursive: true, force: true }).catch(() => {});
+  }
+}
+
 /**
  * backupCurrent(targets) must save what is on disk now; it runs after all checks and before any write.
- * Files that exist now but are not in the snapshot are left alone.
+ * Either every file is replaced or none is. Files that exist now but are not in the snapshot are left alone.
  */
 export async function restoreSnapshot({ snapshot, game, env, registry, backupCurrent, onProgress, move, allowed }: RestoreJob): Promise<{ restored: number }> {
   const files = await planRestore(snapshot, game, env, { move, allowed });
   if (!await isIntact(snapshot).catch(() => false)) throw new Error(DAMAGED);
+  await assertReplaceable(files);
   await backupCurrent(targetsOf(files, game, env));
 
   for (const d of new Set(files.map((f) => win.dirname(f.target)))) await fs.mkdir(d, { recursive: true });
   let done = 0;
   try {
     await pool(files, async (f) => {
-      const tmp = `${f.target}.gamesaver-tmp`;
-      try {
-        await fs.copyFile(f.stored, tmp);
-        if (await hashFile(tmp) !== f.sha256) throw new Error(`${win.basename(f.target)} could not be written correctly.`);
-        await fs.utimes(tmp, new Date(), new Date(f.mtimeMs));
-        await fs.chmod(f.target, 0o666).catch(() => {});
-        await fs.rename(tmp, f.target);
-      } catch (e) { await fs.rm(tmp, { force: true }).catch(() => {}); throw e; }
+      const tmp = `${f.target}${TMP}`;
+      await fs.copyFile(f.stored, tmp);
+      if (await hashFile(tmp) !== f.sha256) throw new Error(`Nothing was changed. ${win.basename(f.target)} could not be written correctly.`);
+      await fs.chmod(tmp, 0o666);
+      await fs.utimes(tmp, new Date(), new Date(f.mtimeMs));
       onProgress?.({ done: ++done, total: files.length });
     });
-    for (const r of snapshot.registry) await registry.import(win.join(snapshot.dir, 'registry', r.file));
-  } catch (e) {
-    throw new Error(`Restore stopped after ${done} of ${files.length} files: ${errorMessage(e)} Your earlier saves are in the newest backup.`, { cause: e });
+    await replaceAll(files, snapshot, registry);
+  } finally {
+    for (const f of files) await fs.rm(`${f.target}${TMP}`, { force: true }).catch(() => {});
   }
   return { restored: files.length + snapshot.registry.length };
 }

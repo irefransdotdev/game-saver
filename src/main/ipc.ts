@@ -36,7 +36,7 @@ const handlers: Handlers = {
   backupAll: () => state.engine.backupAll(),
   backupAccounts: (appid, id) => state.engine.backupAccounts(appid, id),
   previewRestore: (appid, id, move) => state.engine.previewRestore(appid, id, move),
-  restore: (appid, id, move) => state.engine.restore(appid, id, move),
+  restore: (appid, id, move, playing) => state.engine.restore(appid, id, move, playing),
   async share(appid, id, account) {
     const name = safeFolderName(state.engine.games.get(appid)?.game.name ?? 'Save');
     const r = await dialog.showSaveDialog(openedWindow(), { title: 'Save a file to share', defaultPath: path.join(app.getPath('desktop'), `${name}.gamesave`), filters: SHARED });

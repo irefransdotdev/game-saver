@@ -40,7 +40,7 @@ export function gamePage(): Children {
     offer && warning(older ? `${offer.why === 'gone' ? 'The saves of this game were gone when you last closed it' : 'No saves on this PC'}, and your newest backup is damaged. Your last good backup is older, from ${date(offer.backup.createdAt)}.`
       : offer.why === 'gone' ? 'The saves of this game were gone when you last closed it. If you did not delete them yourself, restore your last backup.'
       : 'No saves on this PC, but you have a backup. Restore it before you play.',
-      h('button', { 'data-key': 'missing', disabled: locked || g.running, onclick: () => openRestore(g, offer.backup.id) }, icon('restore'), older ? 'Restore last good backup' : 'Restore last backup')),
+      h('button', { 'data-key': 'missing', disabled: locked, onclick: () => openRestore(g, offer.backup.id) }, icon('restore'), older ? 'Restore last good backup' : 'Restore last backup')),
     (g.failed || older) && needsBackup(g) && warning(g.failed ? `The last backup failed. ${g.failed.replace(/[.\s]*$/, '.')} Your saves are still on this PC.` : 'Your newest backup is damaged. Your saves are still on this PC, so back it up again.',
       h('button', { 'data-key': 'fresh', disabled: locked || working(g.appid) !== null, onclick: () => backup(g) }, icon('save'), 'Back up again')),
     onlyDamagedLeft(g) && warning(`There are no saves on this PC, and ${g.backups.length === 1 ? 'the only backup is damaged' : 'every backup is damaged'}.${g.backups.some((b) => usableFiles(b) !== 0) ? ` Keep ${g.backups.length === 1 ? 'it' : 'them'}: some files inside may still be usable.` : ''}`,
@@ -74,7 +74,7 @@ export function gamePage(): Children {
             h('button', { class: 'link', 'aria-label': `Open backup from ${date(b.createdAt)}`, 'data-key': `o-${b.id}`, onclick: () => call('openBackup', g.appid, b.id) }, icon('folder'), 'Open folder'),
             !b.damaged && h('button', { class: 'link', 'aria-label': `Share backup from ${date(b.createdAt)}`, 'data-key': `s-${b.id}`, disabled: locked || ui.busy.has(`share-${g.appid}`), onclick: () => openShare(g, b) }, icon('share'), 'Share'),
             b.damaged ? h('button', { class: 'remove', 'aria-label': `Delete damaged backup from ${date(b.createdAt)}`, 'data-key': `d-${b.id}`, disabled: locked || b.pinned, title: b.pinned && 'Unpin it first to delete it', onclick: () => deleteDamaged(g, b) }, icon('trash'), 'Delete')
-              : h('button', { 'aria-label': `Restore backup from ${date(b.createdAt)}`, 'data-key': `r-${b.id}`, disabled: locked || g.running, onclick: () => openRestore(g, b.id) }, icon('restore'), 'Restore')))))
+              : h('button', { 'aria-label': `Restore backup from ${date(b.createdAt)}`, 'data-key': `r-${b.id}`, disabled: locked, onclick: () => openRestore(g, b.id) }, icon('restore'), 'Restore')))))
         : h('p', { class: 'dim' }, away ? "Your backups can't be reached right now." : hasSaves(g) ? 'No backups yet. Click Back up to create the first one.' : 'No backups yet.')),
   ];
 }

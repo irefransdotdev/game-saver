@@ -24,7 +24,7 @@ export interface Api {
   backupAll(): BackupAllResult;
   backupAccounts(appid: number, id: string): BackupAccounts;
   previewRestore(appid: number, id: string, move?: Move): RestorePreview;
-  restore(appid: number, id: string, move?: Move): RestoreResult;
+  restore(appid: number, id: string, move?: Move, playing?: boolean): RestoreResult | 'in use';
   /** The file's name, or null when cancelled. */
   share(appid: number, id: string, account?: number): string | null;
   importShare(): (GameRef & { id: string }) | null;

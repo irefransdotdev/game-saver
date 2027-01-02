@@ -7,6 +7,19 @@ import { dialog, field, h, options, richSelect } from '../dom.ts';
 import { date, person, plural, size } from '../format.ts';
 import { run, saver, toast } from '../state.ts';
 
+const runningNow = (g: GameView) => `${g.name} is running. Go to its main menu first, or it may save over the restored one. `;
+
+/** The game keeps its saves open, so Windows did not let them be replaced. */
+function openSaveInUse(g: GameView, again: () => void): void {
+  const text = 'Nothing was changed. Go to the main menu and try again, or close the game first.';
+  if (dialog.open) { toast(`${g.name} is using this save. ${text}`, true); return; } // never replaces a window the user is in
+  const retry = h('button', { class: 'primary', type: 'button', onclick: () => { dialog.close(); again(); } }, 'Try again');
+  dialog.replaceChildren(h('h2', { id: 'dialog-title' }, `${g.name} is using this save`), h('p', {}, text),
+    h('div', { class: 'actions' }, h('button', { type: 'button', onclick: () => dialog.close() }, 'Close'), retry));
+  dialog.showModal();
+  retry.focus();
+}
+
 export function openRestore(g: GameView, chosen?: string): void {
   const good = g.backups.filter((b) => !b.damaged); // a damaged one cannot be restored, so it is not offered
   chosen ??= (latestBackup(good) ?? good[0]).id;
@@ -55,6 +68,7 @@ export function openRestore(g: GameView, chosen?: string): void {
       info.replaceChildren(h('ul', {},
         newer && h('li', { class: 'caution' }, `This is not your newest backup. The one from ${date(newer.createdAt)} is damaged, so anything you played after ${date(picked.createdAt)} may be missing.`),
         h('li', {}, `${plural(p.files + p.registry, 'item')} will be restored. ${p.replaces ? `${plural(p.replaces, 'current file')} will be replaced.` : 'No current files will be replaced.'}`),
+        p.playing && !p.replaces && h('li', { class: 'caution' }, runningNow(g)),
         p.replaces > 0 && h('li', {}, `Your current saves are ${p.currentIn === null ? 'backed up first' : 'already backed up'}, so you can undo this.`),
         moving && (p.ownerInside
           ? h('li', { class: 'caution' }, 'The original account is also written inside this save, so the game may refuse to load it.')
@@ -69,13 +83,15 @@ export function openRestore(g: GameView, chosen?: string): void {
     h('span', { class: 'num' }, date(b.createdAt)), backupTags(g, b),
     h('span', { class: 'num dim end' }, size(b.bytes)))));
   function restore(): void {
-    const id = select.value, m = move(), picked = good.find((b) => b.id === id);
+    const id = select.value, m = move(), picked = good.find((b) => b.id === id), playing = plan?.playing;
     dialog.close();
-    run(`game-${g.appid}`, 'Restoring', async () => {
-      const r = await saver.call('restore', g.appid, id, m);
+    const start = (): void => { run(`game-${g.appid}`, 'Restoring', async () => {
+      const r = await saver.call('restore', g.appid, id, m, playing);
+      if (r === 'in use') { openSaveInUse(g, start); return; }
       const kept = r.kept ? `. What you had is kept as Previous.` : '';
-      toast((r.active && picked ? `${g.name} now uses the backup from ${date(picked.createdAt)}` : `${g.name}: ${plural(r.restored, 'item')} restored`) + kept);
-    });
+      toast((r.active && picked ? `${g.name} now uses the backup from ${date(picked.createdAt)}` : `${g.name}: ${plural(r.restored, 'item')} restored`) + kept + (playing ? `${kept ? '' : '.'} Load your save in the game.` : ''));
+    }); };
+    start();
   }
 
   /** Second step, only when something would be overwritten. */
@@ -87,7 +103,7 @@ export function openRestore(g: GameView, chosen?: string): void {
       h('dl', { class: 'compare num' },
         h('dt', {}, 'You have now'), h('dd', {}, date(p.currentSavedAt), older && newer()),
         h('dt', {}, 'You will have'), h('dd', {}, date(p.backupSavedAt), p.backupSavedAt > p.currentSavedAt && newer())),
-      h('p', { class: 'num' }, older && h('span', { class: 'caution' }, 'You will go back to an older save. '),
+      h('p', { class: 'num' }, (p.playing || older) && h('span', { class: 'caution' }, p.playing ? runningNow(g) : 'You will go back to an older save. '),
         `To get your ${older ? 'current one' : 'current save'} back later, restore the backup `,
         ...(p.currentIn === null ? ['tagged', tag('Previous')] : [`from ${date(p.currentIn)}.`])),
       h('div', { class: 'actions' }, keep, h('button', { class: 'danger', type: 'button', id: 'overwrite', onclick: restore }, 'Replace with backup')));
