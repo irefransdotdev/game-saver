@@ -1,7 +1,7 @@
 {
   "name": "game-saver",
   "productName": "Game Saver",
-  "version": "1.3.2",
+  "version": "1.3.3",
   "description": "Backs up and restores Steam game saves on a local drive",
   "private": true,
   "type": "module",
