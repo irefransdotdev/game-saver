@@ -243,9 +243,10 @@ test('auto backup when the game closes, including saves written late; off switch
   await s.engine.updateSettings({ autoBackup: false });
   let fired = false; s.engine.on('auto-backup', () => { fired = true; });
   s.running.add(500); await once(s.engine.watcher, 'started'); await put(f, 'ignored'); s.running.clear(); await once(s.engine.watcher, 'exited');
+  for (const end = Date.now() + 5000; s.state().status !== 'changed' && Date.now() < end;) await new Promise<void>((r2) => { setTimeout(r2, 20); });
+  assert.equal(s.state().status, 'changed'); // still shown as needing a backup
   await new Promise<void>((r2) => { setTimeout(r2, 150); });
   assert.equal(fired, false);
-  assert.equal(s.state().status, 'changed'); // still shown as needing a backup
 });
 
 test('added folders: found, persisted, broad and overlapping ones refused', async (t) => {
