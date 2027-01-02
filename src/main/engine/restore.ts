@@ -37,6 +37,9 @@ export async function planRestore(snapshot: Snapshot, game: Game, env: Env, { mo
   return files;
 }
 
+/** Where a restore writes, named the way a backup of those places would name them. */
+export const targetsOf = (files: PlannedFile[], game: Game, env: Env) => files.map((f) => ({ ...toPortable(f.target, rootsFor(env, game)), abs: f.target }));
+
 /** A .reg file can write anywhere, so every section must belong to the recorded key. */
 async function staysInKey(file: string, key: string): Promise<boolean> {
   const allowed = key.replace(/^HKCU\\/i, 'HKEY_CURRENT_USER\\').toLowerCase();
@@ -116,7 +119,7 @@ interface RestoreJob extends PlanOptions {
 export async function restoreSnapshot({ snapshot, game, env, registry, backupCurrent, onProgress, move, allowed }: RestoreJob): Promise<{ restored: number }> {
   const files = await planRestore(snapshot, game, env, { move, allowed });
   if (!await isIntact(snapshot).catch(() => false)) throw new Error(DAMAGED);
-  await backupCurrent(files.map((f) => ({ ...toPortable(f.target, rootsFor(env, game)), abs: f.target })));
+  await backupCurrent(targetsOf(files, game, env));
 
   for (const d of new Set(files.map((f) => win.dirname(f.target)))) await fs.mkdir(d, { recursive: true });
   let done = 0;

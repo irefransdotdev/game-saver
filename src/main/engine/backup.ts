@@ -8,6 +8,7 @@ import { snapshotAccounts } from '../steam/accounts.ts';
 import { importShare } from './share.ts';
 import type { GameRef, LocatedSaves, OnProgress, PortablePath, Problem, Reason, RegistryAccess, Snapshot, SnapshotData, Stored, StoredFile, StoredKey } from '../../shared/types.ts';
 import { errorCode } from '../../shared/errors.ts';
+import { newestDamaged } from '../../shared/labels.ts';
 
 const win = path.win32;
 const PARTIAL = '.partial';
@@ -130,6 +131,16 @@ export async function hashRegistry(keys: string[], registry: RegistryAccess): Pr
 }
 export const sameRegistry = (now: Map<string, string>, snapshot: SnapshotData) => now.size === snapshot.registry.length && snapshot.registry.every((r) => now.get(r.key.toLowerCase()) === r.sha256);
 
+/** True when a backup holds exactly these saves. Reads the files, as sizes and dates do not prove it. */
+export async function holdsSaves(snapshot: SnapshotData, { files, registry: keys }: LocatedSaves, registry: RegistryAccess): Promise<boolean> {
+  if (files.length !== snapshot.files.length || keys.length !== snapshot.registry.length || !(files.length + keys.length)) return false;
+  const stored = new Map(snapshot.files.map((f) => [fileKey(f), f]));
+  if (!files.every((f) => stored.get(fileKey(f))?.size === f.size)) return false;
+  let same = true;
+  await pool(files, async (f) => { if (same && await hashFile(f.abs) !== stored.get(fileKey(f))?.sha256) same = false; });
+  return same && (!keys.length || sameRegistry(await hashRegistry(keys, registry), snapshot));
+}
+
 const sameContent = (a: SnapshotData, b: SnapshotData) => {
   if (a.files.length !== b.files.length || a.registry.length !== b.registry.length) return false;
   const hashes = new Map(b.files.map((f) => [fileKey(f), f.sha256]));
@@ -182,9 +193,11 @@ export async function createSnapshot({ backupDir, game, located, reason = 'manua
 
   const root = win.parse(backupDir).root;
   await fs.access(root).catch(() => { throw new Error(`Drive ${root} is not available. Connect it or choose another backup location.`); });
-  const [newest] = await listSnapshots(backupDir, game);
-  const latest = newest?.damaged ? undefined : newest; // a damaged copy is no reason to skip a fresh one
-  if (!keys.length && looksUnchanged(files, latest)) return { status: 'unchanged', snapshot: latest };
+  const snaps = await listSnapshots(backupDir, game);
+  // Any good backup that holds these saves is enough, except when the newest is damaged, or for a restore, which has already looked closer.
+  const good = reason === 'pre-restore' || newestDamaged(snaps) ? [] : snaps.filter((s) => !s.damaged);
+  const alike = keys.length ? undefined : good.find((s) => looksUnchanged(files, s));
+  if (alike) return { status: 'unchanged', snapshot: alike };
 
   const gameDir = await gameFolder(backupDir, game);
   await fs.mkdir(gameDir, { recursive: true });
@@ -228,12 +241,13 @@ export async function createSnapshot({ backupDir, game, located, reason = 'manua
       totalBytes: saved.reduce((n, f) => n + f.size, 0), files: saved, registry: regs,
     };
     snapshot.accounts = snapshotAccounts(snapshot, accounts);
-    if (latest && sameContent(snapshot, latest)) {
+    const same = good.find((s) => sameContent(snapshot, s));
+    if (same) {
       // Only timestamps moved. Record them so the game is not reported as changed.
       await fs.rm(work, { recursive: true, force: true });
-      const { id: _, dir, ...data } = { ...latest, files: saved };
+      const { id: _, dir, ...data } = { ...same, files: saved };
       await writeJson(win.join(dir, 'snapshot.json'), data);
-      return { status: 'unchanged', snapshot: { ...latest, files: saved } };
+      return { status: 'unchanged', snapshot: { ...same, files: saved } };
     }
     await writeJson(win.join(work, 'snapshot.json'), snapshot);
     await fs.rename(work, finalDir);

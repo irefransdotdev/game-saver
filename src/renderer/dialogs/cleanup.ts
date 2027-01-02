@@ -2,10 +2,10 @@
 import { TRASH_DAYS, canDelete, keptBecause, totalSize } from '../../shared/cleanup.ts';
 import { latestBackup, newestDamaged, onlyDamagedLeft, usableFiles } from '../../shared/labels.ts';
 import type { BackupInfo, GameView, TrashItem } from '../../shared/types.ts';
-import { recencyTag } from '../components/tag.ts';
+import { backupTags } from '../components/tag.ts';
 import { driveName } from '../components/space.ts';
 import { dialog, h, inputOf } from '../dom.ts';
-import { REASONS, date, plural, size } from '../format.ts';
+import { date, plural, size } from '../format.ts';
 import { current, go, run, saver, toast } from '../state.ts';
 import { openInUse } from './in-use.ts';
 
@@ -48,11 +48,10 @@ export function openCleanup(g: GameView, heading = 'Free up space'): void {
 
   const row = (b: BackupInfo) => {
     const kept = keptBecause(g.backups, b);
-    const why = kept ? KEPT[kept === 'latest' && newestDamaged(g.backups) ? 'good' : kept] : b.reason === 'pre-restore' && 'Your saves from just before you restored an older backup';
+    const why = kept ? KEPT[kept === 'latest' && newestDamaged(g.backups) ? 'good' : kept] : b.reason === 'pre-restore' && 'The save you had before you restored another backup';
     const box = h('input', { type: 'checkbox', disabled: Boolean(kept), onchange: (e) => { if (inputOf(e).checked) picked.add(b.id); else picked.delete(b.id); update(); } });
     return h('label', { class: kept ? 'pick kept' : 'pick' }, box,
-      h('span', {}, h('span', { class: 'num' }, date(b.createdAt)), recencyTag(g.backups, b),
-        REASONS[b.reason] && h('span', { class: 'tag' }, REASONS[b.reason]), b.pinned && h('span', { class: 'tag' }, 'Pinned'), b.damaged && h('span', { class: 'tag bad' }, 'Damaged'),
+      h('span', {}, h('span', { class: 'num' }, date(b.createdAt)), backupTags(g, b),
         why && h('div', { class: 'dim small' }, why)),
       h('span', { class: 'num dim' }, size(b.bytes)));
   };

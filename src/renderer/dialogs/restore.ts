@@ -1,14 +1,15 @@
 // Choosing a backup to restore, and confirming before anything is overwritten.
 import { errorMessage } from '../../shared/errors.ts';
-import { newerDamaged, recency } from '../../shared/labels.ts';
+import { latestBackup, newerDamaged } from '../../shared/labels.ts';
 import type { GameView, Move, RestorePreview } from '../../shared/types.ts';
-import { dialog, field, h, options } from '../dom.ts';
-import { REASONS, date, person, plural, size } from '../format.ts';
+import { backupTags, tag } from '../components/tag.ts';
+import { dialog, field, h, options, richSelect } from '../dom.ts';
+import { date, person, plural, size } from '../format.ts';
 import { run, saver, toast } from '../state.ts';
 
 export function openRestore(g: GameView, chosen?: string): void {
   const good = g.backups.filter((b) => !b.damaged); // a damaged one cannot be restored, so it is not offered
-  chosen ??= good[0].id;
+  chosen ??= (latestBackup(good) ?? good[0]).id;
   const info = h('div'), who = h('div');
   const restoreButton = h('button', { class: 'primary', type: 'button', disabled: true }, 'Restore');
   let request = 0, target: HTMLSelectElement | null = null, source: HTMLSelectElement | null = null, plan: RestorePreview | null = null;
@@ -48,12 +49,13 @@ export function openRestore(g: GameView, chosen?: string): void {
     try {
       const p = await saver.call('previewRestore', g.appid, select.value, m);
       if (mine !== request) return;
+      if (p.identical) { info.replaceChildren(h('p', {}, 'Identical to your current saves.')); return; }
       const picked = g.backups.find((b) => b.id === select.value), newer = picked && newerDamaged(g.backups, picked);
       const moving = m && m.from !== m.to;
       info.replaceChildren(h('ul', {},
         newer && h('li', { class: 'caution' }, `This is not your newest backup. The one from ${date(newer.createdAt)} is damaged, so anything you played after ${date(picked.createdAt)} may be missing.`),
         h('li', {}, `${plural(p.files + p.registry, 'item')} will be restored. ${p.replaces ? `${plural(p.replaces, 'current file')} will be replaced.` : 'No current files will be replaced.'}`),
-        p.replaces > 0 && h('li', {}, 'Your current saves are backed up first, so you can undo this.'),
+        p.replaces > 0 && h('li', {}, `Your current saves are ${p.currentIn === null ? 'backed up first' : 'already backed up'}, so you can undo this.`),
         moving && (p.ownerInside
           ? h('li', { class: 'caution' }, 'The original account is also written inside this save, so the game may refuse to load it.')
           : h('li', {}, 'Some games only accept saves from the original account. Start the game to check that it loads.')),
@@ -63,33 +65,33 @@ export function openRestore(g: GameView, chosen?: string): void {
     } catch (e) { if (mine === request) fail(e); }
   }
 
-  const select = h('select', { id: 'restore-pick', onchange: () => pick(select.value) },
-    options(good.map((b): [string, string] => {
-      const tags = [recency(g.backups, b), REASONS[b.reason]?.toLowerCase()].filter(Boolean).join(', ');
-      return [b.id, `${date(b.createdAt)}, ${size(b.bytes)}${tags && ` (${tags})`}`];
-    }), chosen));
+  const select = richSelect({ id: 'restore-pick', onchange: () => pick(select.value) }, good.map((b) => h('option', { value: b.id, selected: b.id === chosen },
+    h('span', { class: 'num' }, date(b.createdAt)), backupTags(g, b),
+    h('span', { class: 'num dim end' }, size(b.bytes)))));
   function restore(): void {
-    const id = select.value, m = move();
+    const id = select.value, m = move(), picked = good.find((b) => b.id === id);
     dialog.close();
     run(`game-${g.appid}`, 'Restoring', async () => {
       const r = await saver.call('restore', g.appid, id, m);
-      toast(`${g.name}: ${plural(r.restored, 'item')} restored`);
+      const kept = r.kept ? `. What you had is kept as Previous.` : '';
+      toast((r.active && picked ? `${g.name} now uses the backup from ${date(picked.createdAt)}` : `${g.name}: ${plural(r.restored, 'item')} restored`) + kept);
     });
   }
 
   /** Second step, only when something would be overwritten. */
   function confirmOverwrite(p: RestorePreview): void {
-    const back = h('button', { type: 'button', onclick: () => { dialog.replaceChildren(...choose); restoreButton.focus(); } }, 'Go back');
+    const keep = h('button', { type: 'button', onclick: () => dialog.close() }, 'Keep current save');
+    const older = p.currentSavedAt > p.backupSavedAt, newer = () => tag('Newer');
     dialog.replaceChildren(
-      h('h2', { id: 'dialog-title' }, 'Overwrite your current saves?'),
-      h('p', {}, `${plural(p.replaces, 'current save file')} of ${g.name} will be replaced.`),
+      h('h2', { id: 'dialog-title' }, 'Replace your current save?'),
       h('dl', { class: 'compare num' },
-        h('dt', {}, 'Your current save'), h('dd', {}, date(p.currentSavedAt)),
-        h('dt', {}, 'The backup'), h('dd', {}, date(p.backupSavedAt))),
-      p.currentSavedAt <= p.backupSavedAt ? '' : h('p', { class: 'caution' }, 'Your current save is newer. You will go back to the older progress.'),
-      h('p', { class: 'dim' }, 'Your current saves are backed up first. To undo this, restore the newest backup.'),
-      h('div', { class: 'actions' }, back, h('button', { class: 'danger', type: 'button', id: 'overwrite', onclick: restore }, 'Overwrite saves')));
-    back.focus(); // pressing Enter by habit must not overwrite anything
+        h('dt', {}, 'You have now'), h('dd', {}, date(p.currentSavedAt), older && newer()),
+        h('dt', {}, 'You will have'), h('dd', {}, date(p.backupSavedAt), p.backupSavedAt > p.currentSavedAt && newer())),
+      h('p', { class: 'num' }, older && h('span', { class: 'caution' }, 'You will go back to an older save. '),
+        `To get your ${older ? 'current one' : 'current save'} back later, restore the backup `,
+        ...(p.currentIn === null ? ['tagged', tag('Previous')] : [`from ${date(p.currentIn)}.`])),
+      h('div', { class: 'actions' }, keep, h('button', { class: 'danger', type: 'button', id: 'overwrite', onclick: restore }, 'Replace with backup')));
+    keep.focus(); // pressing Enter by habit must not overwrite anything
   }
 
   restoreButton.addEventListener('click', () => (plan?.replaces ? confirmOverwrite(plan) : restore()));

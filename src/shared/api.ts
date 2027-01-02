@@ -1,5 +1,5 @@
 // What the window can ask the app to do. Both sides are checked against this list.
-import type { AutoBackupResult, BackupAccounts, BackupAllResult, BackupResult, CheckResult, CheckState, EmptyResult, GameRef, LibraryView, LocationPlan, LocationResult, Move, Progress, RestorePreview, Settings, TrashRef, UpdateState } from './types.ts';
+import type { AutoBackupResult, BackupAccounts, BackupAllResult, BackupResult, CheckResult, CheckState, EmptyResult, GameRef, LibraryView, LocationPlan, LocationResult, Move, Progress, RestorePreview, RestoreResult, Settings, TrashRef, UpdateState } from './types.ts';
 
 export interface ReadyView extends LibraryView {
   ready: true;
@@ -24,7 +24,7 @@ export interface Api {
   backupAll(): BackupAllResult;
   backupAccounts(appid: number, id: string): BackupAccounts;
   previewRestore(appid: number, id: string, move?: Move): RestorePreview;
-  restore(appid: number, id: string, move?: Move): { restored: number };
+  restore(appid: number, id: string, move?: Move): RestoreResult;
   /** The file's name, or null when cancelled. */
   share(appid: number, id: string, account?: number): string | null;
   importShare(): (GameRef & { id: string }) | null;

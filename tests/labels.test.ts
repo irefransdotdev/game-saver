@@ -15,7 +15,10 @@ test('labels: the back up button counts only games that need it', () => {
 test('labels: the latest backup is the newest good one that is your own', () => {
   const own = { reason: 'auto' as const }, shared = { reason: 'imported' as const }, bad = { reason: 'manual' as const, damaged: true }, safety = { reason: 'pre-restore' as const };
   assert.equal(latestBackup([shared, bad, own, safety]), own);
-  assert.equal(latestBackup([safety, own]), safety);
+  assert.equal(latestBackup([safety, own]), own); // kept before a restore, so not the latest
+  assert.equal(latestBackup([safety, bad, own]), safety); // but it is the newest good one
+  assert.equal(latestBackup([safety]), safety);
+  assert.deepEqual([newestDamaged([safety, bad, own]), newestDamaged([bad, own]), newestDamaged([{ ...safety, damaged: true }, own])], [false, true, false]);
   assert.equal(latestBackup([shared, bad]), undefined);
 });
 

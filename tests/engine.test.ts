@@ -72,7 +72,7 @@ test('restore saves the current state first, keeps extra files, and can be undon
   await put(f, 'new progress'); await put(path.join(s.saves, 'extra.sav'), 'extra');
   const { currentSavedAt, backupSavedAt, ...preview } = await s.engine.previewRestore(500, old.id);
   assert.ok(currentSavedAt >= backupSavedAt && backupSavedAt > 0);
-  assert.deepEqual({ ...preview, createdAt: 0 }, { createdAt: 0, files: 1, registry: 0, replaces: 1, steamCloud: false, ownerInside: false });
+  assert.deepEqual({ ...preview, createdAt: 0 }, { createdAt: 0, files: 1, registry: 0, replaces: 1, steamCloud: false, ownerInside: false, identical: false, currentIn: null });
   await fs.chmod(f, 0o444);                                             // read-only saves must still restore
   await s.engine.restore(500, old.id);
   assert.equal(await fs.readFile(f, 'utf8'), 'old');
@@ -80,6 +80,81 @@ test('restore saves the current state first, keeps extra files, and can be undon
   const safety = (await s.snaps()).find((x) => x.reason === 'pre-restore');
   await s.engine.restore(500, must(safety).id);
   assert.equal(await fs.readFile(f, 'utf8'), 'new progress');
+});
+
+test('a restore says when the backup is identical, and which backup already holds the current saves', async (t) => {
+  const s = await setup(t);
+  const f = await put(path.join(s.saves, 'a.sav'), 'one');
+  await s.engine.init(); await s.engine.backup(500);
+  const [one] = await s.snaps();
+  const look = async (id: string) => { const { identical, currentIn } = await s.engine.previewRestore(500, id); return { identical, currentIn }; };
+  assert.deepEqual(await look(one.id), { identical: true, currentIn: null });
+  await fs.utimes(f, new Date(), new Date()); // another date, but the same contents
+  assert.equal((await look(one.id)).identical, true);
+
+  const { mtime } = await fs.stat(f);
+  await fs.writeFile(f, 'two'); await fs.utimes(f, mtime, mtime); // the same size and date, but other contents
+  assert.deepEqual(await look(one.id), { identical: false, currentIn: null });
+  await put(f, 'three'); await s.engine.backup(500);
+  const [three] = await s.snaps();
+  assert.deepEqual(await look(one.id), { identical: false, currentIn: three.createdAt });
+  await s.engine.restore(500, one.id);
+  assert.equal((await s.snaps()).length, 2); // as it said: no second copy
+  assert.equal((await look(one.id)).identical, true);
+
+  await put(f, 'four, not backed up');
+  assert.deepEqual(await look(one.id), { identical: false, currentIn: null });
+  await s.engine.restore(500, one.id);
+  assert.equal((await s.snaps()).filter((x) => x.reason === 'pre-restore').length, 1);
+  await put(path.join(s.saves, 'extra.sav'), 'extra');
+  assert.equal((await look(one.id)).identical, false);
+});
+
+test('switching between backups makes no copies of saves that are already backed up', async (t) => {
+  const s = await setup(t);
+  const f = await put(path.join(s.saves, 'a.sav'), 'one');
+  await s.engine.init(); await s.engine.backup(500);
+  await put(f, 'two'); await s.engine.backup(500);
+  await put(f, 'three'); await s.engine.backup(500);
+  const [three, two, one] = await s.snaps();
+  for (const [to, holds] of [[one, 'one'], [two, 'two'], [one, 'one'], [three, 'three']] as const) {
+    await s.engine.restore(500, to.id);
+    assert.equal(await fs.readFile(f, 'utf8'), holds);
+  }
+  assert.equal((await s.snaps()).length, 3);
+
+  await s.engine.restore(500, one.id);
+  await fs.rm(path.join(one.dir, 'files', 'winDocuments', 'Test Game', 'a.sav')); // no longer holds it, though not marked as damaged yet
+  await s.engine.restore(500, two.id);
+  const [copy] = await s.snaps();
+  assert.equal(copy.reason, 'pre-restore');
+  assert.equal(await fs.readFile(path.join(copy.dir, 'files', 'winDocuments', 'Test Game', 'a.sav'), 'utf8'), 'one');
+});
+
+test('the active backup is the one that matches the saves, and backing those up again makes no copy', async (t) => {
+  const s = await setup(t);
+  const f = await put(path.join(s.saves, 'a.sav'), 'one');
+  const active = () => s.engine.games.get(500)?.active;
+  await s.engine.init();
+  assert.equal(active(), null);
+  await s.engine.backup(500);
+  await put(f, 'two!'); await s.engine.backup(500);
+  const [two, one] = await s.snaps();
+  assert.equal(active(), two.id);
+
+  assert.deepEqual(await s.engine.restore(500, one.id), { restored: 1, kept: false, active: true });
+  assert.equal(active(), one.id);
+  assert.equal((await s.engine.backup(500, 'auto')).status, 'unchanged'); // opened and closed without playing
+  assert.equal((await s.snaps()).length, 2);
+
+  await put(f, 'played on from one'); await s.engine.scan();
+  assert.equal(active(), null);
+  assert.deepEqual(await s.engine.restore(500, two.id), { restored: 1, kept: true, active: true });
+  assert.equal(active(), two.id);
+
+  await put(path.join(s.saves, 'new-slot.sav'), 'x'); await s.engine.backup(500);
+  assert.deepEqual(await s.engine.restore(500, one.id), { restored: 1, kept: false, active: false }); // the new slot stays, so this matches no backup
+  assert.equal(active(), null);
 });
 
 test('damaged or tampered backups change nothing', async (t) => {

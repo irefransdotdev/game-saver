@@ -22,7 +22,7 @@ export function ago(ms: number): string {
   if (min < 43200) return `${plural(Math.floor(min / 1440), 'day')} ago`;
   return date(ms);
 }
-export const REASONS: Partial<Record<Reason, string>> = { auto: 'Automatic', 'pre-restore': 'Before restore', imported: 'Shared with you' };
+export const REASONS: Partial<Record<Reason, string>> = { auto: 'Automatic', 'pre-restore': 'Previous', imported: 'Shared with you' };
 export const hasSaves = (g: GameView) => g.status !== 'none';
 export const person = (a: Account) => (a.name ? `${a.name} (${a.id})` : `Account ${a.id}`);
 export const unfinished = (p: Progress | null | undefined): Progress | null => (p && p.done !== p.total ? p : null);

@@ -5,13 +5,23 @@ import type { BackupInfo, CheckResult, GameStatus, GameView, Problem } from './t
 type HasStatus = Pick<GameStatus, 'status'>;
 export const needsBackup = (g: HasStatus) => g.status === 'never' || g.status === 'changed';
 
-/** The newest backup that is not damaged and did not come from someone else. Expects the newest first. */
-export const latestBackup = <T extends Pick<BackupInfo, 'reason'> & { damaged?: boolean }>(backups: T[]): T | undefined => backups.find((b) => !b.damaged && b.reason !== 'imported');
+type Kind = Pick<BackupInfo, 'reason'> & { damaged?: boolean };
+const isOwn = (b: Kind) => b.reason !== 'imported';
 
-const newestOwn = <T extends Pick<BackupInfo, 'reason'>>(backups: T[]): T | undefined => backups.find((b) => b.reason !== 'imported');
+/** The newest one made here. What was kept before a restore is only that when there is nothing else. */
+const newestOwn = <T extends Kind>(backups: T[]): T | undefined => backups.find((b) => isOwn(b) && b.reason !== 'pre-restore') ?? backups.find(isOwn);
 
-/** True when the last backup made here, on its own or by hand, no longer holds what was saved. */
-export const newestDamaged = (backups: (Pick<BackupInfo, 'reason'> & { damaged?: boolean })[]): boolean => newestOwn(backups)?.damaged === true;
+/** The newest backup, or when that one is damaged, the newest good one. Never someone else's. Expects the newest first. */
+export const latestBackup = <T extends Kind>(backups: T[]): T | undefined => {
+  const newest = newestOwn(backups);
+  return newest?.damaged ? backups.find((b) => isOwn(b) && !b.damaged) : newest;
+};
+
+/** True when the newest backup no longer holds what was saved, and nothing good was kept after it. */
+export const newestDamaged = (backups: Kind[]): boolean => {
+  const newest = newestOwn(backups);
+  return newest?.damaged === true && !backups.slice(0, backups.indexOf(newest)).some((b) => isOwn(b) && !b.damaged);
+};
 
 /** "latest" is always the newest one made here, damaged or not. The good one before a damaged newest is the "last good". */
 export const recency = (backups: BackupInfo[], b: BackupInfo): 'latest' | 'last good' | null => (b === newestOwn(backups) ? 'latest' : b === latestBackup(backups) ? 'last good' : null);

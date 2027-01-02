@@ -48,7 +48,7 @@ export function settingsPage(): Children {
         h('button', { 'data-key': 'change-dir', disabled: ui.busy.has('settings'), onclick: changeLocation }, icon('folder'), 'Change location'))),
     row('auto', 'Auto backup when a game closes', 'Works while Game Saver is open or in the tray. Games you played while it was closed are backed up when it opens.', check('auto', 'autoBackup')),
     row('login', 'Start with Windows', 'Opens quietly in the tray when you sign in.', check('login', 'startWithWindows')),
-    row('keep', 'Backups to keep per game', 'Older ones are removed after a new backup. Pinned, shared and before-restore backups are always kept.',
+    row('keep', 'Backups to keep per game', 'Older ones are deleted for good after a new backup, not moved to the Trash. Pin a backup to keep it. Shared ones, and those tagged Previous, are always kept.',
       h('input', { type: 'number', id: 'keep', 'data-key': 'keep', min: 1, max: 100, value: s.keep, onchange: (e) => update({ keep: inputOf(e).valueAsNumber }) })),
     checkRow(),
     row(null, 'Save location database', d.games ? `Knows ${plural(d.games, 'game')}. Last checked ${ago(d.checkedAt)}. Checked weekly.` : 'Not downloaded yet.',

@@ -13,11 +13,12 @@ import { current, finishedAgo, go, ui } from '../state.ts';
 /** Two steady lines: what state the saves are in and when they were last backed up, then the backups and the saves. Every size stands next to what it measures. inPage: the sections below show the sizes. */
 export function summary(g: GameView, inPage = false): Child[] {
   const own = latestBackup(g.backups);
+  const active = g.status === 'ok' ? g.backups.find((b) => b.id === g.active) : undefined, shown = own && (active ?? own);
   const older = newestDamaged(g.backups);
-  const relative = own ? ago(own.createdAt) : '';
+  const relative = shown ? ago(shown.createdAt) : '';
   const damaged = g.backups.filter((b) => b.damaged).length;
   const [state, text] = g.running ? ['running', g.status === 'away' ? 'Playing now' : 'Playing now, backs up when it closes'] : [g.status, {
-    ok: () => (own ? `Backed up ${relative === date(own.createdAt) ? '' : relative}`.trim() : 'Same as a shared save'),
+    ok: () => (own && active && active.createdAt < own.createdAt ? 'Using an older backup' : shown ? `Backed up ${relative === date(shown.createdAt) ? '' : relative}`.trim() : 'Same as a shared save'),
     changed: () => (g.failed ? 'Backup failed' : newestDamaged(g.backups) ? 'Newest backup is damaged' : 'Changed since last backup'),
     never: () => (g.failed ? 'Backup failed' : 'Not backed up yet'),
     away: () => AWAY,
@@ -31,7 +32,7 @@ export function summary(g: GameView, inPage = false): Child[] {
   ].filter(Boolean);
   return [
     h('div', { class: 'facts num' }, h('span', { class: `state ${backupToRestore(g) || onlyDamagedLeft(g) ? 'missing' : state}` }, text),
-      own && h('time', { datetime: new Date(own.createdAt).toISOString(), title: older ? 'Last good backup' : 'Last backup' }, `${older ? 'Last good: ' : ''}${date(own.createdAt)}`)),
+      shown && h('time', { datetime: new Date(shown.createdAt).toISOString(), title: older ? 'Last good backup' : shown === own ? 'Last backup' : 'Active backup' }, `${older ? 'Last good: ' : ''}${date(shown.createdAt)}`)),
     links.length > 0 && h('div', { class: 'facts num' }, links)];
 }
 

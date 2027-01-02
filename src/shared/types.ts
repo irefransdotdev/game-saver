@@ -155,6 +155,8 @@ export interface GameStatus {
   status: 'none' | 'ok' | 'changed' | 'never' | 'away';
   steamCloud: boolean;
   backups: BackupInfo[];
+  /** The backup that matches the saves on this PC, or null when they are not backed up. */
+  active: string | null;
   /** The saves were gone when the game last closed, although there is a backup. */
   missing: boolean;
   /** Why the last backup failed, until one works or none is needed. */
@@ -193,6 +195,8 @@ export interface LibraryView {
   database: { games: number; checkedAt: number };
 }
 
+/** kept: what was there before is now in a new backup. active: the saves match the restored backup, so nothing else was left beside it. */
+export interface RestoreResult { restored: number; kept: boolean; active: boolean }
 export interface BackupResult { status: 'created' | 'unchanged' | 'empty'; files: number }
 export interface BackupAllResult { created: number; unchanged: number; empty: number; failed: { name: string; error: string }[] }
 export type AutoBackupResult = { name: string } & (BackupResult | { status: 'failed'; appid: number; error: string } | { status: 'away' });
@@ -207,6 +211,10 @@ export interface RestorePreview {
   backupSavedAt: number;
   steamCloud: boolean;
   ownerInside: boolean;
+  /** The backup holds exactly the saves on this PC, so there is nothing to restore. */
+  identical: boolean;
+  /** When the backup that already holds the current saves was made. null: restoring makes a new one first. */
+  currentIn: number | null;
 }
 
 export interface DamagedBackup extends GameRef { id: string; createdAt: number }

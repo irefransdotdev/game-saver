@@ -4,9 +4,9 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { filesOfAccount, listAccounts, mentionsAccount, snapshotAccounts } from '../steam/accounts.ts';
-import { copyBackups, createSnapshot, gameFolder, getSnapshot, hashRegistry, importSnapshot, listBackedUpGames, listSnapshots, listTrash, looksUnchanged, measureBackups, sameRegistry, setDamaged, setPinned, writeJson } from './backup.ts';
+import { copyBackups, createSnapshot, gameFolder, getSnapshot, hashRegistry, holdsSaves, importSnapshot, listBackedUpGames, listSnapshots, listTrash, looksUnchanged, measureBackups, sameRegistry, setDamaged, setPinned, writeJson } from './backup.ts';
 import { isInside, isTooBroad, locateSaves, saveLocationChecker } from './locate.ts';
-import { DAMAGED, findProblem, isIntact, planRestore, restoreSnapshot } from './restore.ts';
+import { DAMAGED, findProblem, isIntact, planRestore, restoreSnapshot, targetsOf } from './restore.ts';
 import { exportShare } from './share.ts';
 import { FolderInUse, moveToTrash, purgeTrash, recoverFromTrash, removeTrashed, trashItems } from './trash.ts';
 import { cleanName, readInstalledGames, readRememberedIds, rememberedGames } from '../steam/library.ts';
@@ -17,7 +17,7 @@ import type { AppInfoMap } from '../steam/appinfo.ts';
 import type { LocationChecker, SaveSources } from './locate.ts';
 import type { ManifestOptions } from '../data/manifest.ts';
 import type { SettleOptions } from './watcher.ts';
-import type { Account, Action, AutoBackupResult, Away, BackupAccounts, BackupAllResult, BackupResult, CheckResult, CheckState, CopyProgress, DamagedBackup, Drive, EmptyResult, Env, Game, GameRef, GameStatus, LibraryView, LocatedSaves, LocationPlan, LocationResult, Manifest, Move, OnProgress, Problem, Progress, Reason, RestorePreview, ScanStep, Settings, Snapshot, Stored, SystemAccess, TrashItem, TrashRef } from '../../shared/types.ts';
+import type { Account, Action, AutoBackupResult, Away, BackupAccounts, BackupAllResult, BackupResult, CheckResult, CheckState, CopyProgress, DamagedBackup, Drive, EmptyResult, Env, Game, GameRef, GameStatus, LibraryView, LocatedSaves, LocationPlan, LocationResult, Manifest, Move, OnProgress, PortablePath, Problem, Progress, Reason, RestorePreview, RestoreResult, ScanStep, Settings, Snapshot, Stored, SystemAccess, TrashItem, TrashRef } from '../../shared/types.ts';
 import { errorCode, errorMessage } from '../../shared/errors.ts';
 import { latestBackup, needsBackup, newestDamaged } from '../../shared/labels.ts';
 import { driveLow, keptBecause, totalSize } from '../../shared/cleanup.ts';
@@ -165,7 +165,7 @@ export class Engine extends EventEmitter<EngineEvents> {
     this.trash = [];
     for (const [id, s] of this.games) {
       if (!s.game.installPath && !s.files && !s.registry && !this.settings.customFolders[id]?.length) this.games.delete(id); // only known from its backups
-      else this.games.set(id, { ...s, backups: [], missing: false, status: s.status === 'none' ? 'none' : 'away' });
+      else this.games.set(id, { ...s, backups: [], active: null, missing: false, status: s.status === 'none' ? 'none' : 'away' });
     }
     this.emit('changed');
   }
@@ -268,6 +268,7 @@ export class Engine extends EventEmitter<EngineEvents> {
       steamCloud: Boolean(this.appinfo.get(game.appid)?.ufs?.quota),
       missing: this.#missing.has(game.appid),
       failed: this.#failed.get(game.appid),
+      active: has ? (latestBackup(alike) ?? alike.at(0))?.id ?? null : null, // older versions could make several alike
       backups: snaps.map((s) => ({ id: s.id, createdAt: s.createdAt, reason: s.reason, pinned: s.pinned, bytes: s.totalBytes, files: s.files.length + s.registry.length, originalCreatedAt: s.originalCreatedAt, damaged: s.damaged === true, problem: s.damaged ? s.problem : undefined })),
     };
   }
@@ -499,34 +500,52 @@ export class Engine extends EventEmitter<EngineEvents> {
       backupSavedAt = Math.max(backupSavedAt, f.mtimeMs);
       if (now) { replaces++; currentSavedAt = Math.max(currentSavedAt, Math.trunc(now.mtimeMs)); }
     }
+    const now = move ? null : await this.#locate(game);
+    const holds = async (s: Snapshot) => now !== null && holdsSaves(s, now, this.sys.registry).catch(() => false); // in use: not known to be the same
+    const identical = await holds(snapshot);
     return { createdAt: snapshot.createdAt, files: files.length, registry: snapshot.registry.length, replaces, currentSavedAt, backupSavedAt, steamCloud,
+      identical, currentIn: identical || !replaces ? null : (await this.#alreadyIn(game, await this.#withTargets(await this.#locate(game), snapshot, targetsOf(files, game, this.env))))?.createdAt ?? null,
       ownerInside: move !== undefined && await mentionsAccount(files.map((f) => f.stored), move.from) };
   }
 
-  restore(appid: number, id: string, requested?: Move): Promise<{ restored: number }> {
+  /** The newest backup that already holds the saves a restore would overwrite, so switching between backups makes no copies. */
+  async #alreadyIn(game: Game, saves: LocatedSaves): Promise<Snapshot | null> {
+    for (const s of await listSnapshots(this.settings.backupDir, game)) {
+      if (s.damaged) continue;
+      if (await holdsSaves(s, saves, this.sys.registry).catch(() => false) && await findProblem(s, false).catch(() => true) === null) return s;
+    }
+    return null;
+  }
+
+  /** Everything the locator sees now, plus anything else a restore would overwrite. */
+  async #withTargets(located: LocatedSaves, snapshot: Snapshot, targets: (PortablePath & { abs: string })[]): Promise<LocatedSaves> {
+    const seen = new Set(located.files.map((f) => f.abs.toLowerCase()));
+    for (const t of targets) {
+      if (seen.has(t.abs.toLowerCase())) continue;
+      const st = await fs.stat(t.abs).catch(() => null);
+      if (st?.isFile()) located.files.push({ ...t, size: st.size, mtimeMs: Math.trunc(st.mtimeMs) });
+    }
+    for (const r of snapshot.registry) {
+      if (!located.registry.some((k) => k.toLowerCase() === r.key.toLowerCase()) && await this.sys.registry.exists(r.key)) located.registry.push(r.key);
+    }
+    return located;
+  }
+
+  restore(appid: number, id: string, requested?: Move): Promise<RestoreResult> {
     return this.#working('restore', this.games.get(appid)?.game.name ?? '', async () => {
       const { game } = this.#state(appid);
       await this.#assertNotRunning(game);
       const { snapshot, allowed, move } = await this.#prepare(game, id, requested);
-      const result = await restoreSnapshot({
+      let kept = false;
+      const { restored } = await restoreSnapshot({
         snapshot, move, allowed, game, env: this.env, registry: this.sys.registry, onProgress: this.#progress(game, 'restore'),
         backupCurrent: async (targets) => {
-          // Everything the locator sees now, plus anything else this restore would overwrite.
-          const located = await this.#locate(game);
-          const seen = new Set(located.files.map((f) => f.abs.toLowerCase()));
-          for (const t of targets) {
-            if (seen.has(t.abs.toLowerCase())) continue;
-            const st = await fs.stat(t.abs).catch(() => null);
-            if (st?.isFile()) located.files.push({ ...t, size: st.size, mtimeMs: Math.trunc(st.mtimeMs) });
-          }
-          for (const r of snapshot.registry) {
-            if (!located.registry.some((k) => k.toLowerCase() === r.key.toLowerCase()) && await this.sys.registry.exists(r.key)) located.registry.push(r.key);
-          }
-          await this.#snapshot(game, located, 'pre-restore');
+          const saves = await this.#withTargets(await this.#locate(game), snapshot, targets);
+          if (!await this.#alreadyIn(game, saves)) kept = (await this.#snapshot(game, saves, 'pre-restore')).status === 'created';
         },
       });
       await this.#update(game);
-      return result;
+      return { restored, kept, active: !move && this.#state(appid).active !== null };
     });
   }
 

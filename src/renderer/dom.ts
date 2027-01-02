@@ -49,4 +49,6 @@ export function spinner(name: 'working' | 'rescan' = 'working'): SVGSVGElement {
   return svg;
 }
 export const field = (label: string, control: HTMLElement) => h('div', {}, h('label', { for: control.id }, label), control);
+/** A dropdown whose options can hold tags. The closed one shows a copy of the chosen option. */
+export const richSelect = (props: Props, list: HTMLOptionElement[]) => h('select', { ...props, class: 'rich' }, h('button', { type: 'button' }, document.createElement('selectedcontent')), list);
 export const options = (list: [value: string | number, label: string][], chosen: string | number) => list.map(([value, label]) => h('option', { value, selected: String(value) === String(chosen) }, label));

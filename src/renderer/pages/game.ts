@@ -3,7 +3,7 @@ import { backupToRestore, checkedText, needsBackup, newestDamaged, onlyDamagedLe
 import { awayWarning } from '../components/away.ts';
 import { addFolder, backup, call, viewBackups } from '../actions.ts';
 import { buttons, summary, uninstalledTag, working } from '../components/game.ts';
-import { recencyTag } from '../components/tag.ts';
+import { backupTags } from '../components/tag.ts';
 import { deleteDamaged, openCleanup } from '../dialogs/cleanup.ts';
 import { openRestore } from '../dialogs/restore.ts';
 import { openShare } from '../dialogs/share.ts';
@@ -11,7 +11,7 @@ import { warning } from '../components/warning.ts';
 import { h, icon, spinner } from '../dom.ts';
 import type { Children } from '../dom.ts';
 import type { GameView } from '../../shared/types.ts';
-import { REASONS, checkingText, date, hasSaves, plural, size } from '../format.ts';
+import { checkingText, date, hasSaves, plural, size } from '../format.ts';
 import { listPage } from './list.ts';
 import { current, go, run, saver, toast, ui } from '../state.ts';
 
@@ -67,8 +67,8 @@ export function gamePage(): Children {
         canDelete(g.backups) && h('button', { class: 'remove', 'data-key': 'delete', disabled: locked || working(g.appid) !== null, onclick: () => openCleanup(g, 'Delete backups') }, icon('trash'), 'Delete backups'))),
       g.backups.length
         ? h('ul', { class: 'rows' }, g.backups.map((b) => h('li', {},
-          h('div', { class: 'num' }, h('span', {}, date(b.createdAt)), recencyTag(g.backups, b), REASONS[b.reason] && h('span', { class: 'tag' }, REASONS[b.reason]), b.pinned && h('span', { class: 'tag' }, 'Pinned'), b.damaged && h('span', { class: 'tag bad' }, 'Damaged'),
-            h('div', { class: 'dim' }, `${size(b.bytes)}, ${plural(b.files, 'item')}${b.originalCreatedAt ? `, saved ${date(b.originalCreatedAt)}` : ''}`), b.damaged && h('div', { class: 'why' }, problemText(b))),
+          h('div', { class: 'num' }, h('span', {}, date(b.createdAt)), backupTags(g, b),
+            h('div', { class: 'dim' }, `${size(b.bytes)}, ${plural(b.files, 'item')}${b.originalCreatedAt ? `, saved ${date(b.originalCreatedAt)}` : ''}${b.reason === 'pre-restore' ? '. What you had before you restored' : ''}`), b.damaged && h('div', { class: 'why' }, problemText(b))),
           h('div', { class: 'actions' },
             (!b.damaged || b.pinned) && h('button', { class: 'link', 'aria-label': `${b.pinned ? 'Unpin' : 'Pin'} backup from ${date(b.createdAt)}`, title: 'Pinned backups are never removed automatically', 'data-key': `p-${b.id}`, disabled: locked, onclick: () => run(`game-${g.appid}`, 'Updating', () => saver.call('pin', g.appid, b.id, !b.pinned)) }, icon('pin'), b.pinned ? 'Unpin' : 'Pin'),
             h('button', { class: 'link', 'aria-label': `Open backup from ${date(b.createdAt)}`, 'data-key': `o-${b.id}`, onclick: () => call('openBackup', g.appid, b.id) }, icon('folder'), 'Open folder'),

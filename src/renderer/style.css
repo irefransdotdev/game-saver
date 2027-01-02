@@ -137,7 +137,9 @@ section > header + .rows { border-top: 0; }
 .rows li > :first-child { flex: 1 1 260px; min-width: 0; }
 .path { font-family: "Cascadia Mono", Consolas, monospace; font-size: 12.5px; overflow-wrap: anywhere; user-select: text; }
 .tag { color: var(--dim); border: 1px solid var(--line); border-radius: 4px; padding: 0 6px; font-size: 12px; margin-left: 8px; white-space: nowrap; }
+.tag[title] { cursor: help; }
 .tag.latest { color: var(--ok); border-color: #2b6b45; background: #163322; }
+.tag.active { color: #a9d6ff; border-color: #2b557f; background: #17304a; }
 .tag.lastgood { color: var(--warn); border-color: #6b5426; background: #2c2515; }
 .tag.bad { color: var(--bad); border-color: #7d3f3a; }
 
@@ -181,6 +183,18 @@ dialog h2 { font-size: 18px; margin-bottom: 14px; }
 dialog select { width: 100%; appearance: none; text-overflow: ellipsis; border: 1px solid var(--line); border-radius: 6px; padding: 8px 36px 8px 12px; margin: 6px 0 14px;
   background: linear-gradient(45deg, transparent 38%, var(--dim) 38% 62%, transparent 62%) right 18px center / 6px 6px no-repeat,
     linear-gradient(-45deg, transparent 38%, var(--dim) 38% 62%, transparent 62%) right 13px center / 6px 6px no-repeat, var(--side); }
+/* Options that can hold tags. */
+dialog select.rich, select.rich::picker(select) { appearance: base-select; }
+dialog select.rich { display: flex; align-items: center; cursor: pointer; }
+select.rich::picker-icon, select.rich option::checkmark { display: none; }
+select.rich > button, select.rich > button:hover:not(:disabled) { all: unset; display: flex; flex: 1; min-width: 0; }
+select.rich selectedcontent { display: flex; align-items: center; flex: 1; min-width: 0; }
+select.rich::picker(select) { margin-top: 4px; padding: 4px; background: var(--raised); color: var(--text); border: 1px solid #3a4656; border-radius: 6px; }
+select.rich option { display: flex; align-items: center; gap: 0; padding: 8px; border-radius: 4px; cursor: pointer; }
+.rich .tag[title] { cursor: inherit; }
+select.rich option:is(:hover, :focus-visible) { background: #2e3846; outline: none; }
+select.rich option:checked { background: #17304a; }
+select.rich .end { margin-left: auto; padding-left: 12px; }
 dialog ul { margin: 0 0 18px; padding-left: 20px; display: grid; gap: 6px; }
 dialog p { margin-bottom: 14px; }
 .compare { display: grid; grid-template-columns: auto 1fr; gap: 6px 20px; margin: 0 0 14px; }
@@ -208,6 +222,7 @@ dialog ul.rows.plain { padding: 0; display: block; margin-bottom: 16px; }
 @media (max-width: 860px) {
   body { grid-template-columns: 172px minmax(0, 1fr); }
   #main { padding: 16px; }
+  #main:has(> .scroll) { padding: 16px 0 0 16px; }
   .bar { flex-wrap: wrap; gap: 8px; }
   .bar input { flex: 1 0 100%; max-width: none; }
   .bar .push { margin-left: 0; }
@@ -219,4 +234,3 @@ dialog ul.rows.plain { padding: 0; display: block; margin-bottom: 16px; }
   [data-tip]:is(:hover, :focus-visible)::after { left: 0; top: auto; bottom: calc(100% + 8px); translate: none; }
   .hero { height: 120px; }
 }
-  #main:has(> .scroll) { padding: 16px 0 0 16px; }
