@@ -11,6 +11,8 @@ import { errorCode } from '../../shared/errors.ts';
 
 const win = path.win32;
 const PARTIAL = '.partial';
+/** Where deleted backups wait. Its name has no [app id], so it is never taken for a game. */
+export const TRASH = 'Trash';
 const sleep = (ms: number) => new Promise<void>((r) => { setTimeout(r, ms); });
 
 export function hashFile(file: string): Promise<string> {
@@ -71,6 +73,25 @@ export async function listSnapshots(backupDir: string, game: GameRef): Promise<S
   const names = (await listDirs(dir)).filter((n) => !n.endsWith(PARTIAL));
   const all = (await Promise.all(names.map((n) => readSnapshot(win.join(dir, n))))).filter((s) => s !== null).filter((s) => s.appid === game.appid);
   return all.sort((a, b) => b.createdAt - a.createdAt || (a.id < b.id ? 1 : -1));
+}
+
+/** A folder of its own, not a link to one somewhere else. */
+export const isRealDir = (dir: string): Promise<boolean> => fs.lstat(dir).then((s) => s.isDirectory(), () => false);
+
+/** The backups in the Trash. listDirs skips links, so nothing outside the Trash is ever reached. */
+export async function listTrash(backupDir: string): Promise<Snapshot[]> {
+  const trash = win.join(backupDir, TRASH);
+  if (!await isRealDir(trash)) return [];
+  const out: Snapshot[] = [];
+  for (const name of await gameFolders(trash)) {
+    const appid = Number(/\[(\d+)\]$/.exec(name)?.[1]);
+    for (const id of await listDirs(win.join(trash, name))) {
+      if (id.endsWith(PARTIAL)) continue;
+      const s = await readSnapshot(win.join(trash, name, id));
+      if (s?.appid === appid) out.push(s);
+    }
+  }
+  return out;
 }
 
 /** Every game that has at least one backup. */
@@ -274,6 +295,8 @@ export async function measureBackups(backupDir: string): Promise<Stored> {
   return out;
 }
 
+const notCopied = (s: Snapshot) => new Error(`The backup of ${s.name} from ${new Date(s.createdAt).toLocaleString()} did not copy correctly, so your backups are still in the old location. ${s.deletedAt ? 'It is in the Trash, so you can empty the Trash and try again.' : 'Use Check backups in Settings, then try again.'}`);
+
 /**
  * Copies every backup to another location and checks each file. Nothing is removed here:
  * call the returned cleanup() once the new location is in use. Safe to repeat after a failure.
@@ -284,6 +307,8 @@ export async function copyBackups(from: string, to: string, onProgress?: OnProgr
     const appid = Number(/\[(\d+)\]$/.exec(name)?.[1]);
     for (const s of await listSnapshots(from, { appid, name })) jobs.push({ s, gameDir: await gameFolder(to, { appid, name: s.name }) });
   }
+  const live = jobs.length;
+  for (const s of await listTrash(from)) jobs.push({ s, gameDir: await gameFolder(win.join(to, TRASH), s) }); // the Trash moves too
   await fs.mkdir(to, { recursive: true });
   const need = jobs.reduce((n, j) => n + j.s.totalBytes, 0);
   const space = await fs.statfs(to);
@@ -311,13 +336,17 @@ export async function copyBackups(from: string, to: string, onProgress?: OnProgr
     try {
       await pool(items, async (i) => {
         const src = win.join(s.dir, ...i.rel), dest = win.join(dir, ...i.rel);
-        if (!present) {
-          await fs.mkdir(win.dirname(dest), { recursive: true });
-          await fs.copyFile(src, dest);
-          const st = await fs.stat(src);
-          await fs.utimes(dest, st.atime, st.mtime);
+        // One already marked as damaged must not hold back the rest: it moves exactly as it is, missing files and all.
+        const expected = s.damaged ? await hashFile(src).catch((e) => { if (errorCode(e) === 'ENOENT') return null; throw e; }) : i.sha256;
+        if (expected !== null) {
+          if (!present) {
+            await fs.mkdir(win.dirname(dest), { recursive: true });
+            await fs.copyFile(src, dest).catch((e) => { throw errorCode(e) === 'ENOENT' ? notCopied(s) : e; });
+            const st = await fs.stat(src);
+            await fs.utimes(dest, st.atime, st.mtime);
+          }
+          if (await hashFile(dest) !== expected) throw notCopied(s);
         }
-        if (await hashFile(dest) !== i.sha256) throw new Error(`The backup of ${s.name} from ${new Date(s.createdAt).toLocaleString()} did not copy correctly. Your backups are still in the old location.`);
         onProgress?.({ done: ++done, total });
       });
       if (!present) {
@@ -329,11 +358,16 @@ export async function copyBackups(from: string, to: string, onProgress?: OnProgr
     old.push(s.dir);
   }
   return {
-    moved: old.length,
+    moved: live,
     async cleanup() {
       for (const dir of old) await fs.rm(dir, { recursive: true, force: true });
       // Only folders that are now empty go; anything else the user keeps there stays.
       for (const name of await gameFolders(from)) await fs.rmdir(win.join(from, name)).catch(() => {});
+      const trash = win.join(from, TRASH);
+      if (await isRealDir(trash)) {
+        for (const name of await gameFolders(trash)) await fs.rmdir(win.join(trash, name)).catch(() => {});
+        await fs.rmdir(trash).catch(() => {});
+      }
       await fs.rmdir(from).catch(() => {});
     },
   };

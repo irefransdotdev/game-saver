@@ -9,6 +9,7 @@ import { gamePage } from './pages/game.ts';
 import { listPage, updateBatch, updateRow } from './pages/list.ts';
 import { settingsPage, updateCheck } from './pages/settings.ts';
 import { go, onRender, pageNamed, refresh, saver, startError, toast, ui } from './state.ts';
+import { trashPage } from './pages/trash.ts';
 
 function render(): void {
   // Rebuilding the page must not steal keyboard focus or the text cursor.
@@ -25,7 +26,7 @@ function render(): void {
   }
   renderNav();
   const top = $('main').scrollTop;
-  const content = ui.page === 'settings' ? settingsPage() : ui.page === 'game' ? gamePage() : listPage();
+  const content = ui.page === 'settings' ? settingsPage() : ui.page === 'game' ? gamePage() : ui.page === 'trash' ? trashPage() : listPage();
   $('main').replaceChildren(...content.flat().filter((c) => c !== null && c !== undefined && c !== false));
   $('main').scrollTop = top;
   if (active) {

@@ -3,10 +3,11 @@ import { EventEmitter } from 'node:events';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { filesOfAccount, listAccounts, mentionsAccount, snapshotAccounts } from '../steam/accounts.ts';
-import { copyBackups, createSnapshot, gameFolder, getSnapshot, hashRegistry, importSnapshot, listBackedUpGames, listSnapshots, looksUnchanged, measureBackups, sameRegistry, setDamaged, setPinned, writeJson } from './backup.ts';
+import { copyBackups, createSnapshot, gameFolder, getSnapshot, hashRegistry, importSnapshot, listBackedUpGames, listSnapshots, listTrash, looksUnchanged, measureBackups, sameRegistry, setDamaged, setPinned, writeJson } from './backup.ts';
 import { isInside, isTooBroad, locateSaves, saveLocationChecker } from './locate.ts';
 import { DAMAGED, isIntact, planRestore, restoreSnapshot } from './restore.ts';
 import { exportShare } from './share.ts';
+import { moveToTrash, purgeTrash, recoverFromTrash, removeTrashed, trashItems } from './trash.ts';
 import { cleanName, readInstalledGames, readRememberedIds, rememberedGames } from '../steam/library.ts';
 import * as system from '../system/windows.ts';
 import { GameWatcher, waitUntilSettled } from './watcher.ts';
@@ -15,9 +16,10 @@ import type { AppInfoMap } from '../steam/appinfo.ts';
 import type { LocationChecker, SaveSources } from './locate.ts';
 import type { ManifestOptions } from '../data/manifest.ts';
 import type { SettleOptions } from './watcher.ts';
-import type { Account, Action, AutoBackupResult, BackupAccounts, BackupAllResult, BackupResult, CheckResult, CheckState, CopyProgress, Drive, Env, Game, GameRef, GameStatus, LibraryView, LocatedSaves, LocationPlan, LocationResult, Manifest, Move, OnProgress, Progress, Reason, RestorePreview, ScanStep, Settings, Snapshot, Stored, SystemAccess } from '../../shared/types.ts';
+import type { Account, Action, AutoBackupResult, BackupAccounts, BackupAllResult, BackupResult, CheckResult, CheckState, CopyProgress, Drive, EmptyResult, Env, Game, GameRef, GameStatus, LibraryView, LocatedSaves, LocationPlan, LocationResult, Manifest, Move, OnProgress, Progress, Reason, RestorePreview, ScanStep, Settings, Snapshot, Stored, SystemAccess, TrashItem, TrashRef } from '../../shared/types.ts';
 import { errorCode, errorMessage } from '../../shared/errors.ts';
 import { latestBackup, needsBackup } from '../../shared/labels.ts';
+import { driveLow, keptBecause, totalSize } from '../../shared/cleanup.ts';
 
 const win = path.win32;
 export const DEFAULTS: Settings = { backupDir: 'E:\\GameSaves', keep: 10, autoBackup: true, startWithWindows: false, customFolders: {} };
@@ -63,6 +65,8 @@ export class Engine extends EventEmitter<EngineEvents> {
   games = new Map<number, GameState>();
   /** Games that closed with their saves gone, until saves are seen again. Kept apart because every check rebuilds the state. */
   #missing = new Set<number>();
+  trash: TrashItem[] = [];
+  #purgeTimer?: NodeJS.Timeout;
   warnings: string[] = [];
   /** What is being worked on right now. */
   activity: { action: Action; name: string } | null = null;
@@ -98,6 +102,12 @@ export class Engine extends EventEmitter<EngineEvents> {
     if (!saved.backupDir) await this.#save({ backupDir: defaultBackupDir(await this.sys.listDrives?.() ?? [], this.env) });
     await this.scan();
     this.watcher.start();
+    // Old backups leave the Trash after startup, then once a day.
+    const purge = () => { this.purgeTrash().catch(() => {}); }; // an unavailable drive is skipped
+    purge();
+    clearInterval(this.#purgeTimer);
+    this.#purgeTimer = setInterval(purge, 86400000);
+    this.#purgeTimer.unref();
   }
 
   #watched() { return [...this.games.values()].flatMap(({ game }) => [game.appid, ...game.aliases]); }
@@ -159,6 +169,7 @@ export class Engine extends EventEmitter<EngineEvents> {
       if (game.installPath || state.files || state.registry || state.backups.length || this.settings.customFolders[game.appid]?.length) next.set(game.appid, state);
     }
     this.games = next;
+    await this.#readTrash();
     this.emit('changed');
   }
 
@@ -216,13 +227,16 @@ export class Engine extends EventEmitter<EngineEvents> {
 
   async view(): Promise<LibraryView> {
     let freeBytes: number | null = null;
-    try { const s = await fs.statfs(win.parse(this.settings.backupDir).root); freeBytes = s.bavail * s.bsize; } catch { /* drive missing */ }
+    let totalBytes: number | null = null;
+    try { const s = await fs.statfs(win.parse(this.settings.backupDir).root); freeBytes = s.bavail * s.bsize; totalBytes = s.blocks * s.bsize; } catch { /* drive missing */ }
+    // There is room again, so the next time it runs low is news. Not awaited: a long backup may be in the queue.
+    if (this.settings.hiddenDriveWarning && freeBytes !== null && !driveLow(freeBytes, totalBytes)) this.#locked(() => this.#save({ hiddenDriveWarning: false })).catch(() => {});
     return {
       games: [...this.games.values()].map(({ game, ...s }) => ({
         ...s, appid: game.appid, name: game.name, installed: Boolean(game.installPath), running: this.isRunning(game),
         customFolders: this.settings.customFolders[game.appid] ?? [],
       })).sort((a, b) => a.name.localeCompare(b.name)),
-      settings: this.settings, freeBytes, warnings: this.warnings,
+      settings: this.settings, freeBytes, totalBytes, trash: this.trash, warnings: this.warnings,
       database: { games: this.manifest.total, checkedAt: this.manifest.checkedAt },
     };
   }
@@ -513,6 +527,86 @@ export class Engine extends EventEmitter<EngineEvents> {
       } catch { /* a drive that cannot be written to: the result still says what was found */ }
     }
     return intact ? 'fine' : 'damaged';
+  }
+
+  // --- cleanup and Trash ---
+
+  async #readTrash(): Promise<void> {
+    try { this.trash = await trashItems(this.settings.backupDir); } catch { this.trash = []; } // drive missing
+  }
+
+  /** Moves backups to the Trash. Checked against what is on disk right now: one refused id and nothing moves. */
+  deleteBackups(appid: number, ids: string[]): Promise<{ deleted: number }> {
+    return this.#locked(async () => {
+      const { game } = this.#state(appid);
+      const snaps = await listSnapshots(this.settings.backupDir, game);
+      const wanted = new Set(ids);
+      const chosen = snaps.filter((s) => wanted.has(s.id));
+      if (!chosen.length || chosen.length !== wanted.size) throw new Error('Some of these backups no longer exist, so nothing was deleted.');
+      if (chosen.some((s) => keptBecause(snaps, s))) throw new Error('Your latest backup and pinned backups are kept, so nothing was deleted.');
+      let deleted = 0;
+      try {
+        for (const s of [...chosen].reverse()) { await moveToTrash(this.settings.backupDir, s); deleted++; }
+      } catch (e) {
+        const done = deleted ? `Only ${deleted} of ${chosen.length} backups were moved to the Trash` : 'Nothing was deleted';
+        throw new Error(`${done}: ${errorMessage(e)}`, { cause: e });
+      } finally {
+        await this.#readTrash();
+        await this.#update(game);
+      }
+      return { deleted };
+    });
+  }
+
+  /** Puts a backup back with its game. The current saves are not touched. */
+  async recoverBackup(appid: number, id: string): Promise<{ name: string; pinned: boolean }> {
+    const result = await this.#locked(async () => {
+      const found = (await listTrash(this.settings.backupDir)).find((s) => s.appid === appid && s.id === id);
+      if (!found) throw new Error('That backup is no longer in the Trash.');
+      const pinned = await recoverFromTrash(this.settings.backupDir, found, this.settings.keep);
+      await this.#readTrash();
+      const state = this.games.get(appid);
+      if (state) await this.#update(state.game);
+      return { name: state?.game.name ?? found.name, pinned, listed: Boolean(state) };
+    });
+    if (!result.listed) await this.scan(); // the game had vanished from the list
+    return { name: result.name, pinned: result.pinned };
+  }
+
+  /** The only way to delete for good by hand. Only what was shown goes, so a backup deleted meanwhile survives. */
+  emptyTrash(backups: TrashRef[]): Promise<EmptyResult> {
+    return this.#locked(async () => {
+      const key = (b: TrashRef) => `${b.appid}/${b.id}`;
+      const wanted = new Set(backups.map(key));
+      const result: EmptyResult = { deleted: 0, bytes: 0, failed: 0, error: '' };
+      for (const s of await listTrash(this.settings.backupDir)) {
+        if (!wanted.has(key(s))) continue;
+        try { await removeTrashed(this.settings.backupDir, s); result.deleted++; result.bytes += s.totalBytes; }
+        catch (e) { result.failed++; result.error = errorMessage(e); }
+      }
+      await this.#readTrash();
+      this.emit('changed');
+      return result;
+    });
+  }
+
+  purgeTrash(now = Date.now()): Promise<number> {
+    return this.#locked(async () => {
+      const removed = await purgeTrash(this.settings.backupDir, now);
+      if (removed) { await this.#readTrash(); this.emit('changed'); }
+      return removed;
+    });
+  }
+
+  hideWarning(target: number | 'drive'): Promise<void> {
+    return this.#locked(async () => {
+      if (target === 'drive') await this.#save({ hiddenDriveWarning: true });
+      else {
+        const { game, backups } = this.#state(target);
+        await this.#save({ hiddenGameWarnings: { ...this.settings.hiddenGameWarnings, [game.appid]: totalSize(backups) } });
+      }
+      this.emit('changed');
+    });
   }
 
   // --- settings ---

@@ -64,6 +64,8 @@ export interface SnapshotData extends GameRef {
   originalCreatedAt?: number;
   /** Set when a check found stored files missing or changed. */
   damaged?: boolean;
+  /** When it was moved to the Trash. */
+  deletedAt?: number;
 }
 
 export interface Snapshot extends SnapshotData { id: string; dir: string }
@@ -105,6 +107,10 @@ export interface Settings {
   /** Folders the user added, by app ID. */
   customFolders: Record<number, string[]>;
   trayHintShown?: boolean;
+  /** How big each game's backups were when its space warning was hidden, by app ID. */
+  hiddenGameWarnings?: Record<number, number>;
+  /** Set until the backup drive has room again. */
+  hiddenDriveWarning?: boolean;
 }
 
 /** off: this copy cannot update itself. version: the newer one, when there is one. */
@@ -144,7 +150,24 @@ export interface GameView extends GameStatus, GameRef {
   customFolders: string[];
 }
 
+/** A backup in the Trash. deletedAt is null when its date cannot be read: it is then never removed by itself. */
+export interface TrashItem extends GameRef {
+  id: string;
+  createdAt: number;
+  deletedAt: number | null;
+  reason: Reason;
+  pinned: boolean;
+  bytes: number;
+  damaged: boolean;
+}
+export type TrashRef = Pick<TrashItem, 'appid' | 'id'>;
+/** failed: how many could not be deleted, with the last reason in error. */
+export interface EmptyResult { deleted: number; bytes: number; failed: number; error: string }
+
 export interface LibraryView {
+  trash: TrashItem[];
+  /** The backup drive's size, null when it is not available. */
+  totalBytes: number | null;
   games: GameView[];
   settings: Settings;
   freeBytes: number | null;

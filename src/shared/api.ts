@@ -1,5 +1,5 @@
 // What the window can ask the app to do. Both sides are checked against this list.
-import type { AutoBackupResult, BackupAccounts, BackupAllResult, BackupResult, CheckResult, CheckState, GameRef, LibraryView, LocationPlan, LocationResult, Move, Progress, RestorePreview, Settings, UpdateState } from './types.ts';
+import type { AutoBackupResult, BackupAccounts, BackupAllResult, BackupResult, CheckResult, CheckState, EmptyResult, GameRef, LibraryView, LocationPlan, LocationResult, Move, Progress, RestorePreview, Settings, TrashRef, UpdateState } from './types.ts';
 
 export interface ReadyView extends LibraryView {
   ready: true;
@@ -32,6 +32,13 @@ export interface Api {
   /** Reads every backup again and marks the damaged ones. */
   checkBackups(): CheckResult;
   updateSettings(patch: Partial<Settings>): void;
+  /** Moves backups to the Trash. All or none are accepted: the latest and pinned ones are refused. */
+  deleteBackups(appid: number, ids: string[]): { deleted: number };
+  recoverBackup(appid: number, id: string): { name: string; pinned: boolean };
+  /** Deletes for good, and only the ones named. */
+  emptyTrash(backups: TrashRef[]): EmptyResult;
+  /** Hides a space warning, of one game by app ID or of the drive. */
+  hideWarning(target: number | 'drive'): void;
   pickLocation(): LocationPlan | null;
   changeLocation(dir: string, move: boolean): LocationResult;
   /** False when cancelled. */

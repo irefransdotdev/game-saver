@@ -2,6 +2,7 @@ import { backupAllLabel } from '../../shared/labels.ts';
 import type { GameView } from '../../shared/types.ts';
 import { backupAll, importSave } from '../actions.ts';
 import { art, buttons, locateLink, summary, uninstalledTag, viewLink, working } from '../components/game.ts';
+import { spaceWarnings } from '../components/space.ts';
 import { h, icon, inputOf, spinner, startedAgo } from '../dom.ts';
 import type { Children } from '../dom.ts';
 import { FILTERS } from '../filters.ts';
@@ -57,6 +58,7 @@ export function listPage(): Children {
       h('button', { class: 'scan', 'data-key': 'rescan', disabled: ui.busy.has('scan'), onclick: () => run('scan', 'Scanning', () => saver.call('rescan')) }, ui.busy.has('scan') ? spinner('rescan') : icon('rescan'), ui.busy.get('scan') ?? 'Rescan'),
       h('button', { class: `all ${upToDate ? 'good' : 'primary'}`, 'data-key': 'all', disabled: ui.busy.has('all') || occupied || !all.count, onclick: backupAll }, icon(ui.busy.has('all') || all.count ? 'save' : 'ok'), h('span', { class: 'num' }, ui.busy.has('all') ? batchText(ui.progress) ?? ui.busy.get('all') : all.text))),
     current().warnings.map((w) => h('p', { class: 'warning' }, w)),
+    spaceWarnings(),
     shown.length ? h('ul', { class: 'games', 'aria-label': title }, shown.map(gameRow)) : h('div', { class: 'empty' }, h('h2', {}, empty[0]), h('p', {}, empty[1])),
   ];
 }

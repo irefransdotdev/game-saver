@@ -8,7 +8,7 @@ import { unfinished } from './format.ts';
 declare global { interface Window { saver: Saver } }
 export const { saver } = window;
 export type FilterId = 'all' | 'installed' | 'uninstalled' | 'ok' | 'needs' | 'none';
-export type Page = FilterId | 'game' | 'settings';
+export type Page = FilterId | 'game' | 'trash' | 'settings';
 
 export interface Ui {
   view: ReadyView | StartingView | null;
@@ -36,10 +36,12 @@ export function current(): ReadyView {
 }
 export const startError = () => (ui.view && !ui.view.ready ? ui.view.error : null);
 
-export function toast(message: string, error = false): void {
-  const el = h('div', { class: `toast${error ? ' error' : ''}` }, message);
+/** action: a link in the message, which then stays longer. */
+export function toast(message: string, error = false, action?: { label: string; onclick: () => void }): void {
+  const el = h('div', { class: `toast${error ? ' error' : ''}` }, message,
+    action && h('button', { class: 'link', onclick: () => { el.remove(); action.onclick(); } }, action.label));
   $('toasts').append(el);
-  setTimeout(() => el.remove(), error ? 9000 : 4500);
+  setTimeout(() => el.remove(), error || action ? 9000 : 4500);
 }
 
 let draw = () => {};

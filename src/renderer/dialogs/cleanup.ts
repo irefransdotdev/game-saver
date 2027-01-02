@@ -1,0 +1,102 @@
+// Making room: choosing backups to delete, and emptying the Trash. Deleted backups wait in the Trash.
+import { TRASH_DAYS, canDelete, keptBecause, totalSize } from '../../shared/cleanup.ts';
+import { latestBackup } from '../../shared/labels.ts';
+import type { BackupInfo, GameView, TrashItem } from '../../shared/types.ts';
+import { driveName } from '../components/space.ts';
+import { dialog, h, inputOf } from '../dom.ts';
+import { REASONS, date, plural, size } from '../format.ts';
+import { current, go, run, saver, toast } from '../state.ts';
+
+const title = (text: string) => h('h2', { id: 'dialog-title' }, text);
+const cancel = (text = 'Cancel') => h('button', { type: 'button', onclick: () => dialog.close() }, text);
+const show = () => { if (!dialog.open) dialog.showModal(); };
+
+const KEPT = { latest: 'Your latest backup is always kept', pinned: 'Pinned. Unpin it first to delete it' };
+
+export function openCleanup(g: GameView): void {
+  const picked = new Set<string>();
+  const chosen = () => g.backups.filter((b) => picked.has(b.id));
+  const info = h('p', { class: 'num', 'aria-live': 'polite' });
+  const remove = h('button', { class: 'danger', type: 'button', onclick: confirmDelete }, 'Delete');
+  const update = () => {
+    const list = chosen();
+    info.textContent = list.length ? `${plural(list.length, 'backup')} selected, ${size(totalSize(list))}` : 'Nothing selected';
+    remove.disabled = !list.length;
+    remove.textContent = list.length ? `Delete ${plural(list.length, 'backup')}` : 'Delete';
+  };
+
+  const row = (b: BackupInfo) => {
+    const kept = keptBecause(g.backups, b);
+    const why = kept ? KEPT[kept] : b.reason === 'pre-restore' && 'Your saves from just before you restored an older backup';
+    const box = h('input', { type: 'checkbox', disabled: Boolean(kept), onchange: (e) => { if (inputOf(e).checked) picked.add(b.id); else picked.delete(b.id); update(); } });
+    return h('label', { class: kept ? 'pick kept' : 'pick' }, box,
+      h('span', {}, h('span', { class: 'num' }, date(b.createdAt)), b === latestBackup(g.backups) && h('span', { class: 'tag latest' }, 'Latest'),
+        REASONS[b.reason] && h('span', { class: 'tag' }, REASONS[b.reason]), b.pinned && h('span', { class: 'tag' }, 'Pinned'), b.damaged && h('span', { class: 'tag bad' }, 'Damaged'),
+        why && h('div', { class: 'dim small' }, why)),
+      h('span', { class: 'num dim' }, size(b.bytes)));
+  };
+  const choose = [
+    title('Free up space'),
+    h('p', { class: 'dim' }, `${g.name} has ${plural(g.backups.length, 'backup')} using ${size(totalSize(g.backups))}. Choose the ones you no longer need.`),
+    h('div', { class: 'picks' }, g.backups.map(row)),
+    info,
+    h('div', { class: 'actions' }, cancel(), remove)];
+
+  function confirmDelete(): void {
+    const list = chosen(), n = plural(list.length, 'backup');
+    const back = h('button', { type: 'button', onclick: () => { dialog.replaceChildren(...choose); remove.focus(); } }, 'Go back');
+    const them = list.length === 1 ? ['It moves', 'it'] : ['They move', 'them'];
+    dialog.replaceChildren(
+      title(`Delete ${n} of ${g.name}?`),
+      h('ul', { class: 'num' }, list.map((b) => h('li', {}, `${date(b.createdAt)}, ${size(b.bytes)}`))),
+      h('p', { class: 'dim num' }, `${them[0]} to the Trash, where you can recover ${them[1]} for ${TRASH_DAYS} days. The ${size(totalSize(list))} is freed after that, or as soon as you empty it.${latestBackup(g.backups) ? ' Your latest backup is kept.' : ''}`),
+      h('div', { class: 'actions' }, back, h('button', { class: 'danger', type: 'button', onclick: () => {
+        dialog.close();
+        run(`game-${g.appid}`, 'Deleting', async () => {
+          const r = await saver.call('deleteBackups', g.appid, list.map((b) => b.id));
+          toast(`${plural(r.deleted, 'backup')} deleted`, false, { label: 'View', onclick: () => go('trash') });
+        });
+      } }, `Delete ${n}`)));
+    back.focus(); // pressing Enter by habit must not delete anything
+  }
+
+  update();
+  dialog.replaceChildren(...choose);
+  show();
+}
+
+/** For a full drive: first pick where to make room. */
+export function openDrive(): void {
+  const v = current();
+  const games = v.games.filter((g) => canDelete(g.backups)).sort((a, b) => totalSize(b.backups) - totalSize(a.backups));
+  const item = (name: string, facts: string, button: string, onclick: () => void) => h('li', {},
+    h('div', {}, h('strong', {}, name), h('div', { class: 'dim num' }, facts)),
+    h('button', { type: 'button', onclick }, button));
+  const facts = (list: { bytes: number }[]) => `${plural(list.length, 'backup')}, ${size(totalSize(list))}`;
+  dialog.replaceChildren(
+    title(`Free up space on ${driveName(v.settings.backupDir)}`),
+    h('p', { class: 'dim num' }, `${size(v.freeBytes ?? 0)} of ${size(v.totalBytes ?? 0)} is free.${games.length ? ' These games use the most space for backups.' : ''}`),
+    h('ul', { class: 'rows plain' },
+      v.trash.length > 0 && item('Trash', facts(v.trash), 'Open Trash', () => { dialog.close(); go('trash'); }), // the quickest way to get space
+      games.map((g) => item(g.name, facts(g.backups), 'Choose backups', () => openCleanup(g)))),
+    h('div', { class: 'actions' }, cancel('Close')));
+  show();
+}
+
+export function askEmpty(items: TrashItem[]): void {
+  const n = plural(items.length, 'backup'), back = cancel();
+  dialog.replaceChildren(
+    title('Empty the Trash?'),
+    h('p', { class: 'caution num' }, `${n} will be gone for good. This cannot be undone.`),
+    h('p', { class: 'dim num' }, `This frees ${size(totalSize(items))} on drive ${driveName(current().settings.backupDir)}.`),
+    h('div', { class: 'actions' }, back, h('button', { class: 'danger', type: 'button', onclick: () => {
+      dialog.close();
+      run('trash', 'Deleting', async () => {
+        const r = await saver.call('emptyTrash', items.map(({ appid, id }) => ({ appid, id })));
+        if (r.deleted) toast(`${size(r.bytes)} freed`);
+        if (r.failed) toast(`${plural(r.failed, 'backup')} could not be deleted and ${r.failed === 1 ? 'is' : 'are'} still in the Trash: ${r.error}`, true);
+      });
+    } }, `Delete ${n} permanently`)));
+  show();
+  back.focus();
+}

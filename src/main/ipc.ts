@@ -51,6 +51,10 @@ const handlers: Handlers = {
   },
   pin: (appid, id, pinned) => state.engine.pin(appid, id, pinned),
   checkBackups: () => state.engine.checkBackups(),
+  deleteBackups: (appid, ids) => state.engine.deleteBackups(appid, ids),
+  recoverBackup: (appid, id) => state.engine.recoverBackup(appid, id),
+  emptyTrash: (backups) => state.engine.emptyTrash(backups),
+  hideWarning: (target) => state.engine.hideWarning(target),
   async updateSettings(patch) { await state.engine.updateSettings(patch); applyLoginItem(); updateTray(); },
   async pickLocation() {
     const dir = await pickFolder('Choose where to keep your backups', state.engine.settings.backupDir);

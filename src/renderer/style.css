@@ -164,6 +164,21 @@ dialog .caution { color: var(--warn); }
 dialog .error { color: var(--bad); margin-bottom: 18px; }
 dialog .actions { justify-content: flex-end; }
 
+/* Choosing what to delete, and the Trash. */
+dialog:has(.picks, .rows.plain) { width: min(600px, calc(100vw - 48px)); }
+.picks { max-height: min(340px, 45vh); overflow-y: auto; border-block: 1px solid var(--line); margin-bottom: 12px; }
+.pick { display: grid; grid-template-columns: auto 1fr auto; gap: 12px; align-items: center; padding: 8px 6px; cursor: pointer; }
+.pick + .pick { border-top: 1px solid var(--line); }
+.pick:hover:not(.kept) { background: var(--raised); }
+.pick.kept { cursor: default; }
+.pick input { width: 18px; height: 18px; margin: 0; accent-color: var(--accent); }
+.small { font-size: 12.5px; }
+dialog ul.rows.plain { padding: 0; display: block; margin-bottom: 16px; }
+.soon { color: var(--warn); }
+.head.trash { margin-bottom: 16px; }
+.trashed li > button { margin-left: 8px; }
+.toast .link { padding: 0 0 0 12px; }
+
 @media (max-width: 860px) {
   body { grid-template-columns: 172px 1fr; }
   #main { padding: 16px; }
