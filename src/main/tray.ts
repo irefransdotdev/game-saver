@@ -32,7 +32,7 @@ type TrayIcon = 'on' | 'busy' | 'paused' | 'error';
 function trayStatus(): [icon: TrayIcon, text: string] {
   if (state.startError) return ['error', 'Could not start. Click to see why'];
   if (!state.ready) return ['busy', 'Starting'];
-  const a = state.engine.activity;
+  const { activity, finding } = state.engine, a = activity ?? (finding === null ? null : { action: 'find' as const, name: finding });
   if (a) return ['busy', `${{ backup: 'Backing up', restore: 'Restoring', move: 'Moving', check: 'Checking the backups of', find: 'Looking for the saves of' }[a.action]} ${a.name}`];
   if (state.engine.away) return ['error', "Your backups can't be reached"];
   if (state.lastError) return ['error', state.lastError];

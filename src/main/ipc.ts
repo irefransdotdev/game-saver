@@ -5,6 +5,7 @@ import type { Api } from '../shared/api.ts';
 import { errorMessage } from '../shared/errors.ts';
 import { cacheSize, clearCache } from './data/cache.ts';
 import { safeFolderName } from './engine/backup.ts';
+import { searchedFolders } from './engine/played.ts';
 import { locateSaves, openFolder, pickFolder } from './folders.ts';
 import { isOverlay, overlayAction, overlaySample } from './overlay.ts';
 import { forgetPictures } from './pictures.ts';
@@ -75,6 +76,11 @@ const handlers: Handlers = {
   changeLocation: (dir, move) => state.engine.changeLocation(dir, move),
   addFolder: (appid) => locateSaves(appid),
   removeFolder: (appid, folder) => state.engine.removeFolder(appid, folder),
+  findSaves: (appid) => state.engine.findSaves(appid),
+  searchedFolders: () => searchedFolders(state.engine.env, [...state.engine.games.values()].flatMap((s) => s.game.installPath ?? []), state.engine.settings.backupDir),
+  useSuggestion: (appid, place) => state.engine.useSuggestion(appid, place),
+  hideSuggestion: (appid, place) => state.engine.hideSuggestion(appid, place),
+  async openSuggestion(appid, place) { await openFolder(state.engine.suggestion(appid, place).path); },
   async openSaveFolder(appid, index) { await openFolder(state.engine.games.get(appid)?.folders[index]?.path); },
   async openGameFolder(appid) { await openFolder(state.engine.games.get(appid)?.game.installPath ?? undefined); },
   async openBackup(appid, id) { await openFolder(await state.engine.snapshotDir(appid, id)); },

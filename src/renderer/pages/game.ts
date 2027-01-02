@@ -1,7 +1,7 @@
 import { canDelete, totalSize } from '../../shared/cleanup.ts';
 import { backupToRestore, checkedText, needsBackup, newestDamaged, onlyDamagedLeft, problemText, usableFiles } from '../../shared/labels.ts';
 import { awayWarning } from '../components/away.ts';
-import { addFolder, backup, call, viewBackups } from '../actions.ts';
+import { addFolder, backup, call, findSaves, searched, viewBackups } from '../actions.ts';
 import { buttons, summary, uninstalledTag, working } from '../components/game.ts';
 import { backupTags } from '../components/tag.ts';
 import { deleteDamaged, openCleanup } from '../dialogs/cleanup.ts';
@@ -9,7 +9,7 @@ import { openRestore } from '../dialogs/restore.ts';
 import { openShare } from '../dialogs/share.ts';
 import { warning } from '../components/warning.ts';
 import { h, icon, spinner } from '../dom.ts';
-import type { Children } from '../dom.ts';
+import type { Child, Children } from '../dom.ts';
 import type { GameView } from '../../shared/types.ts';
 import { checkingText, date, hasSaves, plural, size } from '../format.ts';
 import { listPage } from './list.ts';
@@ -25,6 +25,37 @@ function checkAgain(g: GameView, damaged: number): HTMLElement {
   }) }, busy ? spinner() : icon('rescan'), h('span', { class: 'num' }, busy ? counted ? checkingText(p.done, counted) : 'Checking' : 'Check again'));
 }
 
+/** Places that may hold the saves. None is used until the user says so. */
+function suggestions(g: GameView, locked: boolean): HTMLElement {
+  const answer = (name: 'useSuggestion' | 'hideSuggestion', place: string, done: string) => run(`game-${g.appid}`, 'Updating', async () => { await saver.call(name, g.appid, place); if (done) toast(done); });
+  return h('div', { class: 'suggest' },
+    h('p', {}, g.suggested.length > 1 ? 'Is one of these the save folder?' : 'Is this the save folder?'),
+    h('ul', { class: 'rows' }, g.suggested.map((s) => h('li', {},
+      h('div', {}, h('div', { class: 'path' }, s.path), h('div', { class: 'dim num' }, s.files ? `${s.played ? 'Changed around when you last played' : 'Named like the game'}. ${plural(s.files, 'file')}, ${size(s.bytes)}. Last changed ${date(s.changedAt)}` : 'In the Windows registry. It may only hold settings')),
+      h('div', { class: 'actions' },
+        h('button', { class: 'link', 'data-key': `no-${s.path}`, disabled: locked, 'aria-label': `${s.path} is not the save folder`, onclick: () => answer('hideSuggestion', s.path, '') }, 'Not this one'),
+        s.files > 0 && h('button', { class: 'link', 'data-key': `see-${s.path}`, 'aria-label': `Open ${s.path}`, onclick: () => call('openSuggestion', g.appid, s.path) }, icon('folder'), 'Open folder'),
+        h('button', { 'data-key': `use-${s.path}`, disabled: locked, 'aria-label': `Use ${s.path}`, onclick: () => answer('useSuggestion', s.path, s.files ? 'Save folder added' : 'Registry saves added') }, s.files ? 'Use this folder' : 'Use this'))))));
+}
+
+/** What to do for a game whose saves are not known. Before it has saved once, there is nothing to find. */
+function howToFind(g: GameView, scanning: boolean): HTMLElement {
+  const say = (...text: Child[]) => h('p', { class: 'dim' }, text);
+  if (scanning) return say('Looking for the save folder.');
+  if (!g.installed || g.missing) return say('Locate the save folder yourself.');
+  if (!current().settings.findByPlay) return say('Looking for saves when you play is off. ', h('button', { class: 'link soft', 'data-key': 'find-settings', onclick: () => go('settings') }, 'Turn it on in Settings'));
+  return say(`${searched.has(g.appid) ? 'Nothing found yet. ' : ''}Play until the game saves, then close it.`);
+}
+
+const sameFolder = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+/** mine: the folder as the user chose it, if they did. */
+function foundBy(g: GameView, sources: string[], mine?: string): string {
+  const why = mine && g.foundBy?.[mine], others = sources.filter((s) => s !== 'Added by you');
+  if (why) others.push(why === 'played' ? 'Changed when you played' : 'Named like the game');
+  return others.length ? `Found by: ${others.join(', ')}` : 'Added by you';
+}
+const stopUsing = (g: GameView, folder: string, locked: boolean) => h('button', { class: 'link', 'aria-label': `Stop using ${folder}`, 'data-key': `rm-${folder}`, disabled: locked, onclick: () => run(`game-${g.appid}`, 'Updating', () => saver.call('removeFolder', g.appid, folder)) }, 'Stop using');
+
 export function gamePage(): Children {
   const g = current().games.find((x) => x.appid === ui.appid);
   if (!g) { ui.page = 'all'; return listPage(); }
@@ -33,6 +64,8 @@ export function gamePage(): Children {
   const heroBox = h('div', { class: 'hero' }, hero);
   hero.addEventListener('error', () => heroBox.remove());
   const offer = backupToRestore(g), { away } = current(), older = newestDamaged(g.backups);
+  const scanning = ui.busy.has(`scan-${g.appid}`) || (ui.progress?.action === 'find' && ui.progress.appid === g.appid), canScan = scanning || (g.installed && !hasSaves(g) && !g.missing && !g.running && Boolean(g.playedAt) && current().settings.findByPlay);
+  const empty = g.customFolders.filter((c) => !g.folders.some((f) => sameFolder(c, f.path))); // chosen, but without saves now
   const damaged = g.backups.filter((b) => b.damaged).length;
   return [
     h('button', { class: 'link', 'data-key': 'back', onclick: () => go('all') }, icon('back'), 'All games'),
@@ -50,17 +83,22 @@ export function gamePage(): Children {
       h('div', {}, h('div', { class: 'title' }, h('h1', {}, g.name), uninstalledTag(g)), summary(g, true)),
       buttons(g, true)),
     h('section', {},
-      h('header', {}, h('h2', {}, 'Save locations', g.bytes > 0 && h('span', { class: 'amount num' }, `${size(g.bytes)} in ${plural(g.files, 'file')}`)), h('button', { 'data-key': 'add', disabled: locked || ui.busy.has(`add-${g.appid}`), onclick: () => addFolder(g) }, icon('addFolder'), hasSaves(g) ? 'Add another folder' : 'Locate game save')),
+      h('header', {}, h('h2', {}, 'Save locations', g.bytes > 0 && h('span', { class: 'amount num' }, `${size(g.bytes)} in ${plural(g.files, 'file')}`)), h('div', { class: 'actions' },
+        canScan && h('button', { 'data-key': 'scan', disabled: locked || scanning, title: 'Looks for saves from when you last played', onclick: () => findSaves(g) }, scanning ? spinner('rescan') : icon('none'), scanning ? 'Scanning' : 'Scan'),
+        h('button', { 'data-key': 'add', disabled: locked || scanning || ui.busy.has(`add-${g.appid}`), onclick: () => addFolder(g) }, icon('addFolder'), hasSaves(g) ? 'Add another folder' : 'Locate game save'))),
       g.folders.length || g.registry
         ? h('ul', { class: 'rows' },
-          g.folders.map((f, i) => h('li', {},
-            h('div', {}, h('div', { class: 'path' }, f.path), h('div', { class: 'dim' }, `Found by: ${f.sources.join(', ')}`)),
-            h('button', { class: 'link', 'aria-label': `Open ${f.path}`, 'data-key': `loc-${i}`, onclick: () => call('openSaveFolder', g.appid, i) }, icon('folder'), 'Open folder'))),
+          g.folders.map((f, i) => {
+            const mine = g.customFolders.find((c) => sameFolder(c, f.path));
+            return h('li', {},
+              h('div', {}, h('div', { class: 'path' }, f.path), h('div', { class: 'dim' }, foundBy(g, f.sources, mine))),
+              h('div', { class: 'actions' }, mine && stopUsing(g, mine, locked),
+                h('button', { class: 'link', 'aria-label': `Open ${f.path}`, 'data-key': `loc-${i}`, onclick: () => call('openSaveFolder', g.appid, i) }, icon('folder'), 'Open folder')));
+          }),
           g.registry > 0 && h('li', {}, h('div', {}, `${plural(g.registry, 'save entry', 'save entries')} in the Windows registry`)))
-        : h('p', { class: 'dim' }, 'No saves found yet. Play it once and rescan, or locate the folder yourself.'),
-      g.customFolders.length > 0 && h('ul', { class: 'rows' }, g.customFolders.map((f) => h('li', {},
-        h('div', {}, h('div', { class: 'path' }, f), h('div', { class: 'dim' }, 'Added by you')),
-        h('button', { class: 'link', 'aria-label': `Stop using ${f}`, 'data-key': `rm-${f}`, disabled: locked, onclick: () => run(`game-${g.appid}`, 'Updating', () => saver.call('removeFolder', g.appid, f)) }, 'Stop using'))))),
+        : g.suggested?.length ? suggestions(g, locked) : howToFind(g, scanning),
+      empty.length > 0 && h('ul', { class: 'rows' }, empty.map((f) => h('li', {},
+        h('div', {}, h('div', { class: 'path' }, f), h('div', { class: 'dim' }, foundBy(g, [], f))), stopUsing(g, f, locked))))),
     g.installPath && h('section', {},
       h('header', {}, h('h2', {}, 'Game location')),
       h('ul', { class: 'rows' }, h('li', {},

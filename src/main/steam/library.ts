@@ -53,6 +53,38 @@ export async function readInstalledGames(steamPath: string, appinfo: AppInfoMap)
   return [...games.values()].sort((a, b) => a.name.localeCompare(b.name));
 }
 
+/** When Steam last saw the game close and last changed its files, in milliseconds. 0 when unknown. */
+export async function readTimes(game: Game): Promise<{ playedAt: number; updatedAt: number }> {
+  const times = { playedAt: 0, updatedAt: 0 };
+  for (const id of game.library ? [game.appid, ...game.aliases] : []) {
+    try {
+      const state = getObject(parseVdf(await fs.readFile(path.join(game.library!, 'steamapps', `appmanifest_${id}.acf`), 'utf8')), 'AppState');
+      times.playedAt = Math.max(times.playedAt, (Number(getText(state, 'LastPlayed')) || 0) * 1000);
+      times.updatedAt = Math.max(times.updatedAt, (Number(getText(state, 'LastUpdated')) || 0) * 1000);
+    } catch { /* not installed any more */ }
+  }
+  return times;
+}
+
+const STEAM_BEGAN = Date.UTC(2003, 8, 12); // Steam also writes small numbers that are not real dates
+
+/** When each game was last played, by any account on this PC. Steam keeps this for uninstalled games too. */
+export async function readLastPlayed(steamPath: string): Promise<Map<number, number>> {
+  const played = new Map<number, number>();
+  for (const account of await fs.readdir(path.join(steamPath, 'userdata')).catch(() => [])) {
+    try {
+      let at = parseVdf(await fs.readFile(path.join(steamPath, 'userdata', account, 'config', 'localconfig.vdf'), 'utf8'));
+      // Steam is not consistent about capitals here.
+      for (const key of ['userlocalconfigstore', 'software', 'valve', 'steam', 'apps']) at = getObject(at, Object.keys(at).find((k) => k.toLowerCase() === key) ?? key);
+      for (const id of Object.keys(at)) {
+        const ms = (Number(getText(getObject(at, id), 'LastPlayed')) || 0) * 1000;
+        if (ms > Math.max(STEAM_BEGAN, played.get(Number(id)) ?? 0)) played.set(Number(id), ms);
+      }
+    } catch { /* an account without its own settings */ }
+  }
+  return played;
+}
+
 /** App IDs found in Steam's own records, installed or not. */
 export async function readRememberedIds(steamPath: string): Promise<number[]> {
   const ids = new Set<number>();

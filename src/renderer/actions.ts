@@ -23,6 +23,13 @@ export const backupAll = () => run('all', 'Backing up', async () => {
 });
 /** Its own key, so the game's buttons show no spinner while the folder is being chosen. */
 export const addFolder = (g: GameView) => run(`add-${g.appid}`, '', async () => { if (await saver.call('addFolder', g.appid)) toast('Save folder added'); });
+/** Games that were searched in vain, so their page says what to do next. */
+export const searched = new Set<number>();
+export const findSaves = (g: GameView) => run(`scan-${g.appid}`, '', async () => {
+  const found = await saver.call('findSaves', g.appid);
+  if (found === 'none') searched.add(g.appid); else searched.delete(g.appid);
+  if (found === 'saves') toast('Saves found');
+});
 /** Opens the save folder. A game with several shows its page, where each one is listed. */
 export const viewLocation = (g: GameView) => (g.folders.length === 1 ? call('openSaveFolder', g.appid, 0) : go('game', g.appid));
 /** Opens the folder with every backup of this game. */

@@ -18,6 +18,8 @@ Open **Game Saver** from the desktop shortcut. Closing the window leaves it in t
 
 The dot on the tray icon shows what it is doing: green is watching, orange is working, grey is paused, red means a backup failed. Hover over it for details.
 
+**If no saves are found**, play the game until it saves, then close it, with Game Saver open. Its page then suggests folders that changed while you played, or that are named like the game. If you played while Game Saver was closed, click **Scan** on the game's page. You can turn off either way of looking in Settings, under **Finding saves**. **View folders** there lists every folder it looks in and what it reads. Nothing is used until you click **Use this folder**. You can also choose the folder yourself with **Locate game save**.
+
 **After you close a game**, a small card in a corner of the screen shows its backup. You can choose the corner in Settings. It goes away by itself when the backup is done. If the backup failed or your backups can't be reached, it stays until you close it. The first time a game closes without any save, it offers **Locate save**.
 
 **To start a game**, choose **Play** on its page, or rest the mouse on its row in the list and choose Play on its picture. It opens through Steam.

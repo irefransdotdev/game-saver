@@ -3,6 +3,7 @@ import type { Corner, Progress, Settings } from '../../shared/types.ts';
 import { call, checkForUpdates, clearCache, installUpdate } from '../actions.ts';
 import { awayWarning, offWhileAway } from '../components/away.ts';
 import { changeLocation } from '../dialogs/location.ts';
+import { openSearched } from '../dialogs/searched.ts';
 import { h, icon, inputOf, options, richSelect, spinner } from '../dom.ts';
 import type { Child, Children } from '../dom.ts';
 import { ago, checkingText, date, plural, size, updateText } from '../format.ts';
@@ -53,7 +54,7 @@ export function settingsPage(): Children {
   const { settings, database: d, update: u, version } = current();
   const s = { ...settings, ...unsaved };
   const row = (id: string | null, title: string, help: string | Child[], control: HTMLElement) => h('div', { class: 'setting' }, h('div', {}, id ? h('label', { for: id }, title) : h('strong', {}, title), h('div', { class: 'dim' }, help)), control);
-  const check = (id: string, key: 'autoBackup' | 'startWithWindows') => h('input', { type: 'checkbox', id, 'data-key': id, checked: s[key], onchange: (e) => update({ [key]: inputOf(e).checked }) });
+  const check = (id: string, key: 'autoBackup' | 'startWithWindows' | 'findByPlay' | 'findByName') => h('input', { type: 'checkbox', id, 'data-key': id, checked: s[key], onchange: (e) => update({ [key]: inputOf(e).checked }) });
   return [
     h('h1', {}, 'Settings'), awayWarning(true),
     row(null, 'Backup location', [h('div', { class: 'path' }, s.backupDir), 'You can move your existing backups when you change this.'],
@@ -66,10 +67,16 @@ export function settingsPage(): Children {
     row('keep', 'Backups to keep per game', 'Older ones are deleted for good after a new backup, not moved to the Trash. Pin a backup to keep it. Shared ones, and those tagged Previous, are always kept.',
       h('input', { type: 'number', id: 'keep', 'data-key': 'keep', min: 1, max: 100, value: s.keep, onchange: (e) => update({ keep: inputOf(e).valueAsNumber }) })),
     checkRow(),
-    row(null, 'Save location database', d.games ? `Knows ${plural(d.games, 'game')}. Last checked ${ago(d.checkedAt)}. Checked weekly.` : 'Not downloaded yet.',
-      h('button', { 'data-key': 'db', disabled: ui.busy.has('db'), onclick: () => run('db', 'Updating', async () => { await saver.call('refreshDatabase'); await refresh(); if (!current().warnings.length) toast('Save database is up to date'); }) }, ui.busy.get('db') ?? 'Update now')),
     row(null, 'Cache', `Game pictures, the save list and the last results${ui.cacheBytes === undefined ? '' : `, ${size(ui.cacheBytes)}`}. They make the app open faster and are downloaded again when needed. Your backups and settings are kept.`,
       h('button', { 'data-key': 'cache', disabled: ui.busy.has('cache'), onclick: clearCache }, icon('uninstalled'), ui.busy.get('cache') ?? 'Clear cache')),
+    h('h2', { class: 'part' }, 'Finding saves'),
+    h('p', { class: 'dim partnote' }, 'Game Saver already knows where most games save. For the others, it can look for the folder in two ways. It only suggests: you choose which folder to use.'),
+    row('find-play', 'Look for files that changed while you played', s.findByPlay ? 'When a game saves, its files change. Game Saver looks for them after you close the game, or when you click Scan.' : 'Off. Game Saver does not look after you close a game, and the Scan button is hidden.', check('find-play', 'findByPlay')),
+    row('find-name', "Look for folders with the game's name", s.findByName ? 'For example, a folder called Elden Ring in your Documents. Also finds saves from before you had Game Saver.' : "Off. Folders with the game's name are not suggested.", check('find-name', 'findByName')),
+    row(null, 'Folders searched', 'Searching only reads. It never changes, moves or uploads your files.',
+      h('button', { 'data-key': 'searched', onclick: openSearched }, icon('folder'), 'View folders')),
+    row(null, 'Save location database', d.games ? `Knows ${plural(d.games, 'game')}. Last checked ${ago(d.checkedAt)}. Checked weekly.` : 'Not downloaded yet.',
+      h('button', { 'data-key': 'db', disabled: ui.busy.has('db'), onclick: () => run('db', 'Updating', async () => { await saver.call('refreshDatabase'); await refresh(); if (!current().warnings.length) toast('Save database is up to date'); }) }, ui.busy.get('db') ?? 'Update now')),
     h('h2', { class: 'part' }, 'About'),
     row(null, `Game Saver ${version}`, updateText(u), h('div', { class: 'actions' },
       h('button', { 'data-key': 'release', onclick: () => call('openRelease') }, "What's new"),

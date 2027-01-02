@@ -18,6 +18,17 @@ export interface Env {
   cpySaves?: string;
 }
 
+/** Where the search for unknown saves looks. Shown in Settings. */
+export interface SearchedFolders {
+  folders: string[];
+  /** These hold the folders of all installed games. Only the folder of the game itself is searched. */
+  games: string[];
+  /** Holds a folder for each account and game. Only those of the game itself are searched. */
+  steam: string | null;
+  /** New folders in here are searched too. */
+  home: string;
+}
+
 export interface Drive { letter: string; freeBytes: number }
 
 export interface GameRef { appid: number; name: string }
@@ -114,9 +125,19 @@ export interface Settings {
   startWithWindows: boolean;
   /** Where on the screen the backup after a game closes is shown. */
   cardCorner: Corner;
+  /** For games without known saves: suggest folders that changed when they were played. */
+  findByPlay: boolean;
+  /** And folders named like them. */
+  findByName: boolean;
   /** Folders the user added, by app ID. */
   customFolders: Record<number, string[]>;
   trayHintShown?: boolean;
+  /** Folders that changed while a game without known saves was running, by app ID. */
+  playSaves?: Record<number, string[]>;
+  /** Folders the user chose that were suggested for their name, by app ID. */
+  namedSaves?: Record<number, string[]>;
+  /** Suggested folders that are not the game's saves, by app ID. */
+  notSaves?: Record<number, string[]>;
   /** How big each game's backups were when its space warning was hidden, by app ID. */
   hiddenGameWarnings?: Record<number, number>;
   /** Set until the backup drive has room again. */
@@ -150,6 +171,9 @@ export interface BackupInfo {
 /** Why the backups cannot be reached: the drive is not there, or only the folder is gone. */
 export type Away = 'drive' | 'folder';
 
+/** A folder named like the game, or a registry key of it, that may hold its saves. files is 0 for a registry key. */
+export interface SuggestedSave { path: string; files: number; bytes: number; changedAt: number; /** It changed while the game was running. */ played?: boolean }
+
 export interface GameStatus {
   files: number;
   registry: number;
@@ -163,6 +187,10 @@ export interface GameStatus {
   active: string | null;
   /** The saves were gone when the game last closed, although there is a backup. */
   missing: boolean;
+  /** Only for an installed game without known saves. Not used until the user says so. */
+  suggested: SuggestedSave[];
+  /** When it was last played, 0 for never or not known. */
+  playedAt?: number;
   /** Why the last backup failed, until one works or none is needed. */
   failed?: string;
 }
@@ -173,6 +201,8 @@ export interface GameView extends GameStatus, GameRef {
   installPath: string | null;
   running: boolean;
   customFolders: string[];
+  /** Why the ones in customFolders were suggested, for those that were. */
+  foundBy?: Record<string, 'played' | 'name'>;
 }
 
 /** A backup in the Trash. deletedAt is null when its date cannot be read: it is then never removed by itself. */

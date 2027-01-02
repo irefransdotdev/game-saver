@@ -453,3 +453,48 @@ test('progress: scanning reports its steps, and backing up every game is one ris
   assert.equal(r.created, 1); assert.equal(r.unchanged, 1);
   assert.ok(seen.every((p) => p.total === 1));
 });
+
+test('a folder named like the game is suggested, and only used when chosen', async (t) => {
+  const s = await setup(t, { files: [] });
+  const mine = path.join(s.env.documents, 'My Games', 'Test Game™'), unreal = path.join(s.env.localAppData, 'TGProject', 'Saved');
+  await put(path.join(mine, 'slot.sav'), 'x', new Date('2024-01-01')); await put(path.join(mine, 'game.log'), 'not a save');
+  await put(path.join(s.game.installPath, 'TGProject', 'Binaries', 'Win64', 'a.exe'));
+  await put(path.join(unreal, 'SaveGames', 'a.sav'), 'yy', new Date('2024-02-01')); await put(path.join(unreal, 'Logs', 'x.txt'));
+  await put(path.join(s.env.roaming, 'Studio', 'test game', 'c.sav'), 'z', new Date('2023-01-01'));
+  await put(path.join(s.env.documents, 'Test Game 2', 'no.sav')); await put(path.join(s.env.roaming, 'Test Game', 'only.log'));
+  const paths = () => s.state().suggested.map((x) => x.path);
+  await s.engine.init();
+  assert.deepEqual([s.state().status, s.state().files], ['none', 0]);
+  assert.deepEqual(paths(), [path.join(unreal, 'SaveGames'), mine, path.join(s.env.roaming, 'Studio', 'test game')]);
+  assert.deepEqual(s.state().suggested[1], { path: mine, files: 1, bytes: 1, changedAt: Date.parse('2024-01-01') });
+  assert.equal(s.engine.askAboutNoSaves(500), 'suggested');
+  await assert.rejects(s.engine.useSuggestion(500, s.env.documents), /no longer there/);
+  await s.engine.hideSuggestion(500, path.join(unreal, 'SaveGames'));
+  await s.engine.scan();
+  assert.equal(paths().length, 2);
+  await s.engine.useSuggestion(500, mine);
+  assert.deepEqual([s.state().status, paths()], ['never', []]);
+  assert.equal((await s.engine.backup(500)).status, 'created');
+});
+
+test('the folder of another game is never suggested', async (t) => {
+  const s = await setup(t, { files: ['<winDocuments>/Shared/Twin'] });
+  await installGame(s.env, 501, 'Twin', 'Twin');
+  await put(path.join(s.env.documents, 'Shared', 'Twin', 'a.sav'));
+  await s.engine.init();
+  assert.deepEqual(must(s.engine.games.get(501)).suggested, []);
+});
+
+test('a registry key of a Unity game is only used when chosen', async (t) => {
+  const key = 'HKEY_CURRENT_USER\\Software\\Tiny\\Test Game';
+  const registry = { exists: async (k: string) => k === key, export: async (_: string, file: string) => { await put(file, 'volume=1'); }, import: async () => {} };
+  const s = await setup(t, { files: [], registry });
+  await put(path.join(s.game.installPath, 'Test_Data', 'app.info'), 'Tiny\nTest Game');
+  await s.engine.init();
+  assert.deepEqual([s.state().status, s.state().suggested], ['none', [{ path: key, files: 0, bytes: 0, changedAt: 0 }]]);
+  await s.engine.useSuggestion(500, key);
+  assert.deepEqual([s.state().status, s.state().registry, s.state().suggested], ['never', 1, []]);
+  assert.equal((await s.engine.backup(500)).status, 'created');
+  await s.engine.removeFolder(500, key);
+  assert.equal(s.state().status, 'none');
+});

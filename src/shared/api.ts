@@ -1,5 +1,5 @@
 // What the window can ask the app to do. Both sides are checked against this list.
-import type { AutoBackupResult, Away, BackupAccounts, BackupAllResult, BackupResult, CheckResult, CheckState, EmptyResult, GameRef, LibraryView, LocationPlan, LocationResult, Move, Progress, RestorePreview, RestoreResult, Settings, TrashRef, UpdateState } from './types.ts';
+import type { AutoBackupResult, Away, BackupAccounts, BackupAllResult, BackupResult, CheckResult, CheckState, EmptyResult, GameRef, LibraryView, LocationPlan, LocationResult, Move, Progress, RestorePreview, RestoreResult, SearchedFolders, Settings, TrashRef, UpdateState } from './types.ts';
 
 export interface ReadyView extends LibraryView {
   ready: true;
@@ -55,6 +55,14 @@ export interface Api {
   /** False when cancelled. */
   addFolder(appid: number): boolean;
   removeFolder(appid: number, folder: string): void;
+  /** These three take the path of one of the game's suggestions. */
+  /** Looks for the saves of one game. suggested: folders the user should look at. */
+  findSaves(appid: number): 'saves' | 'suggested' | 'none';
+  /** Where findSaves looks for saves that are not in a known place. */
+  searchedFolders(): SearchedFolders;
+  useSuggestion(appid: number, place: string): void;
+  hideSuggestion(appid: number, place: string): void;
+  openSuggestion(appid: number, place: string): void;
   openSaveFolder(appid: number, index: number): void;
   /** Opens the folder the game is installed in. */
   openGameFolder(appid: number): void;

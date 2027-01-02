@@ -6,10 +6,12 @@ import { isDeepStrictEqual } from 'node:util';
 import { filesOfAccount, listAccounts, mentionsAccount, snapshotAccounts } from '../steam/accounts.ts';
 import { copyBackups, createSnapshot, gameFolder, getSnapshot, hashRegistry, holdsSaves, importSnapshot, listBackedUpGames, listSnapshots, listTrash, looksUnchanged, measureBackups, sameRegistry, setDamaged, setPinned, writeJson } from './backup.ts';
 import { isInside, isTooBroad, locateSaves, saveLocationChecker } from './locate.ts';
+import { savesFromPlaying } from './played.ts';
+import { suggestSaves, without } from './suggest.ts';
 import { DAMAGED, findProblem, isIntact, isLocked, planRestore, restoreSnapshot, targetsOf } from './restore.ts';
 import { exportShare } from './share.ts';
 import { FolderInUse, moveToTrash, purgeTrash, recoverFromTrash, removeTrashed, trashItems } from './trash.ts';
-import { cleanName, readInstalledGames, readRememberedIds, rememberedGames } from '../steam/library.ts';
+import { cleanName, readInstalledGames, readLastPlayed, readRememberedIds, readTimes, rememberedGames } from '../steam/library.ts';
 import * as system from '../system/windows.ts';
 import { GameWatcher, waitUntilSettled } from './watcher.ts';
 import { loadManifestInWorker, readAppInfoInWorker } from '../data/worker.ts';
@@ -17,13 +19,13 @@ import type { AppInfoMap } from '../steam/appinfo.ts';
 import type { LocationChecker, SaveSources } from './locate.ts';
 import type { ManifestOptions } from '../data/manifest.ts';
 import type { SettleOptions } from './watcher.ts';
-import type { Account, Action, AutoBackupResult, Away, BackupAccounts, BackupAllResult, BackupResult, CheckResult, CheckState, CopyProgress, DamagedBackup, Drive, EmptyResult, Env, Game, GameRef, GameStatus, LibraryView, LocatedSaves, LocationPlan, LocationResult, Manifest, Move, OnProgress, PortablePath, Problem, Progress, Reason, RestorePreview, RestoreResult, ScanStep, Settings, Snapshot, Stored, SystemAccess, TrashItem, TrashRef } from '../../shared/types.ts';
+import type { Account, Action, AutoBackupResult, Away, BackupAccounts, BackupAllResult, BackupResult, CheckResult, CheckState, CopyProgress, DamagedBackup, Drive, EmptyResult, Env, Game, GameRef, GameStatus, LibraryView, LocatedSaves, LocationPlan, LocationResult, Manifest, Move, OnProgress, PortablePath, Problem, Progress, Reason, RestorePreview, RestoreResult, ScanStep, Settings, Snapshot, Stored, SuggestedSave, SystemAccess, TrashItem, TrashRef } from '../../shared/types.ts';
 import { errorCode, errorMessage } from '../../shared/errors.ts';
 import { CORNERS, latestBackup, needsBackup, newestDamaged } from '../../shared/labels.ts';
 import { driveLow, keptBecause, totalSize } from '../../shared/cleanup.ts';
 
 const win = path.win32;
-export const DEFAULTS: Settings = { backupDir: 'E:\\GameSaves', keep: 10, autoBackup: true, startWithWindows: false, cardCorner: CORNERS[0][0], customFolders: {} };
+export const DEFAULTS: Settings = { backupDir: 'E:\\GameSaves', keep: 10, autoBackup: true, startWithWindows: false, cardCorner: CORNERS[0][0], findByPlay: true, findByName: true, customFolders: {} };
 
 /** E:\GameSaves where possible; otherwise the roomiest drive that is not Windows' own, then the user's folder. */
 export function defaultBackupDir(drives: Drive[], env: Pick<Env, 'home' | 'winDir'>): string {
@@ -56,6 +58,8 @@ interface Batch { index: number; count: number }
 const isDir = (dir: string) => fs.stat(dir).then((s) => s.isDirectory(), () => false);
 const exists = (file: string) => fs.access(file).then(() => true, (e) => errorCode(e) !== 'ENOENT');
 
+const LONG_SESSION = 6 * 60 * 60_000; // Steam tells when a game was last played, not for how long
+
 export class Engine extends EventEmitter<EngineEvents> {
   #queue: Promise<unknown> = Promise.resolve();
   #checking: Promise<CheckResult> | null = null;
@@ -72,6 +76,10 @@ export class Engine extends EventEmitter<EngineEvents> {
   games = new Map<number, GameState>();
   /** Games that closed with their saves gone, until saves are seen again. Kept apart because every check rebuilds the state. */
   #missing = new Set<number>();
+  /** When each running game was first seen, by app ID. */
+  readonly #since = new Map<number, number>();
+  #steamPlayed = new Map<number, number>(); // as Steam knew it at the last scan
+  readonly #seen = new Map<number, number>(); // when each game was last seen running, as Steam notes it a little later
   /** Why the last backup of a game failed. Kept apart for the same reason. */
   #failed = new Map<number, string>();
   trash: TrashItem[] = [];
@@ -79,6 +87,8 @@ export class Engine extends EventEmitter<EngineEvents> {
   warnings: string[] = [];
   /** What is being worked on right now. */
   activity: { action: Action; name: string } | null = null;
+  /** Name of the game whose saves are being looked for after it closed. Other work may go on meanwhile. */
+  finding: string | null = null;
   settings: Settings = DEFAULTS;
   /** Set while the backups cannot be reached. Nothing is backed up then, so no second set of backups is started by accident. */
   away: Away | null = null;
@@ -101,7 +111,7 @@ export class Engine extends EventEmitter<EngineEvents> {
     this.settle = settle;
     this.#pollMs = pollMs;
     this.watcher = new GameWatcher(() => sys.readRunningApps(this.#watched()), pollMs);
-    this.watcher.on('started', () => this.emit('running'));
+    this.watcher.on('started', (id) => { this.#since.set(id, Date.now() - pollMs); this.#seen.set(id, Date.now()); this.emit('running'); }); // it may have started right after the last look
     this.watcher.on('exited', (id) => { this.emit('running'); this.#onExit(id); });
   }
 
@@ -210,6 +220,7 @@ export class Engine extends EventEmitter<EngineEvents> {
     this.#setAway(await this.#look());
     const info = await readAppInfoInWorker(this.env.steamPath);
     const installed = await readInstalledGames(this.env.steamPath, info.apps);
+    this.#steamPlayed = await readLastPlayed(this.env.steamPath);
     const known = await readRememberedIds(this.env.steamPath);
     let backedUp: GameRef[] = [];
     try { backedUp = await listBackedUpGames(this.settings.backupDir); } catch { /* drive missing: shown in the status bar */ }
@@ -233,6 +244,7 @@ export class Engine extends EventEmitter<EngineEvents> {
       if (game.installPath || state.files || state.registry || state.backups.length || this.settings.customFolders[game.appid]?.length) next.set(game.appid, state);
     }
     this.games = next;
+    for (const s of next.values()) s.suggested = without(s.suggested, this.#othersFolders(s.game)); // all of them are known only now
     await this.#readTrash();
     if (!this.away && (this.trash.length || [...next.values()].some((s) => s.backups.length))) await this.#noteUsed();
     this.emit('changed');
@@ -248,6 +260,19 @@ export class Engine extends EventEmitter<EngineEvents> {
 
   #locate(game: Game) { return locateSaves(game, this.env, this.#sources(game)); }
 
+  #othersFolders(game: Game) { return [...this.games.values()].filter((s) => s.game.appid !== game.appid).flatMap((s) => s.folders.map((f) => f.path)); }
+
+  #notSavesOf(game: Game) { return [...(this.settings.notSaves?.[game.appid] ?? []), ...this.#othersFolders(game), this.settings.backupDir, this.dataDir]; }
+
+  #suggest(game: Game) {
+    const { findByPlay, findByName, playSaves } = this.settings;
+    return suggestSaves(game, this.env, this.sys.registry, this.#notSavesOf(game), findByPlay ? playSaves?.[game.appid] : [], findByName);
+  }
+
+  async #lastPlayed(game: Game): Promise<number> {
+    return Math.max((await readTimes(game)).playedAt, ...[game.appid, ...game.aliases].flatMap((id) => [this.#steamPlayed.get(id) ?? 0, this.#seen.get(id) ?? 0]));
+  }
+
   async #inspect(game: Game): Promise<GameState> {
     const located = await this.#locate(game);
     let snaps: Snapshot[] = [];
@@ -261,8 +286,10 @@ export class Engine extends EventEmitter<EngineEvents> {
     }
     const status = !has ? 'none' : this.away ? 'away' : alike.length && !newestDamaged(snaps) ? 'ok' : snaps.some((s) => s.reason !== 'imported') ? 'changed' : 'never';
     if (status === 'ok' || status === 'none') this.#failed.delete(game.appid);
+    const suggested = has || this.#missing.has(game.appid) ? [] : await this.#suggest(game);
     return {
-      game,
+      game, suggested,
+      playedAt: await this.#lastPlayed(game),
       files: located.files.length, registry: located.registry.length,
       bytes: located.files.reduce((n, f) => n + f.size, 0),
       folders: located.folders,
@@ -308,7 +335,7 @@ export class Engine extends EventEmitter<EngineEvents> {
     return {
       games: [...this.games.values()].map(({ game, ...s }) => ({
         ...s, appid: game.appid, name: game.name, installed: Boolean(game.installPath), installPath: game.installPath, running: this.isRunning(game),
-        customFolders: this.settings.customFolders[game.appid] ?? [],
+        customFolders: this.settings.customFolders[game.appid] ?? [], foundBy: this.#foundBy(game.appid),
       })).sort((a, b) => a.name.localeCompare(b.name)),
       away: this.away, settings: this.settings, freeBytes, totalBytes, trash: this.trash, warnings: this.warnings,
       database: { games: this.manifest.total, checkedAt: this.manifest.checkedAt },
@@ -420,13 +447,51 @@ export class Engine extends EventEmitter<EngineEvents> {
     await this.#locked(async () => { if (this.games.has(game.appid)) await this.#update(game); });
   }
 
+  /** Looks for the saves of a game that has none yet among the files that changed while it ran. */
+  async #learn(game: Game, from?: number): Promise<void> {
+    const state = this.games.get(game.appid);
+    if (!this.settings.findByPlay || !from || state?.status !== 'none' || state.backups.length) return;
+    this.finding = game.name;
+    this.emit('activity');
+    this.#tell(game, 'find');
+    try {
+      await new Promise<void>((r) => { setTimeout(r, this.settle.intervalMs ?? 3000); }); // it may still be saving
+      await this.#searchChanged(game, { from, to: Date.now() });
+    } finally { this.finding = null; this.emit('activity'); }
+  }
+
+  async #searchChanged(game: Game, when: { from: number; to: number; updatedAt?: number }): Promise<void> {
+    const found = (await savesFromPlaying(game, this.env, { ...when, skip: this.#notSavesOf(game) })).map((s) => s.path);
+    await this.#locked(async () => {
+      if (!found.length) return;
+      const known = this.settings.playSaves?.[game.appid] ?? [];
+      await this.#save({ playSaves: { ...this.settings.playSaves, [game.appid]: [...new Set([...found, ...known])].slice(0, 5) } });
+      if (this.games.has(game.appid)) await this.#update(game);
+    });
+  }
+
+  /** Looks for the saves of one game now: in the known places, and else in what changed around the time it was last played. */
+  async findSaves(appid: number): Promise<'saves' | 'suggested' | 'none'> {
+    const { game } = this.#state(appid);
+    await this.#locked(() => this.#update(game));
+    if (this.#state(appid).status === 'none' && game.installPath && this.settings.findByPlay) {
+      const playedAt = await this.#lastPlayed(game), { updatedAt } = await readTimes(game), since = this.#since.get(appid);
+      if (this.isRunning(game) && since) await this.#searchChanged(game, { from: since, to: Date.now() });
+      else if (playedAt) await this.#searchChanged(game, { from: playedAt - LONG_SESSION, to: playedAt + 10 * 60_000, updatedAt }); // some games close slowly
+    }
+    const state = this.#state(appid);
+    return state.status !== 'none' ? 'saves' : state.suggested.length ? 'suggested' : 'none';
+  }
+
   async #onExit(id: number): Promise<void> {
+    this.#seen.set(id, Date.now());
     let game = [...this.games.values()].map((s) => s.game).find((g) => g.appid === id || g.aliases.includes(id));
     if (!game) { // installed since the last scan
       await this.scan().catch(() => {});
       game = this.games.get(id)?.game;
     }
     if (!game) return;
+    await this.#learn(game, this.#since.get(id)).catch(() => {});
     if (!this.settings.autoBackup) { await this.#recheck(game).catch(() => {}); this.#tell(game, null); }
     else await this.autoBackup(game.appid).catch(() => {});
     await this.#checkMissing(game).catch(() => {});
@@ -832,12 +897,18 @@ export class Engine extends EventEmitter<EngineEvents> {
     if (typeof patch.autoBackup === 'boolean') next.autoBackup = patch.autoBackup;
     if (typeof patch.trayHintShown === 'boolean') next.trayHintShown = patch.trayHintShown;
     if (typeof patch.startWithWindows === 'boolean') next.startWithWindows = patch.startWithWindows;
+    if (typeof patch.findByPlay === 'boolean') next.findByPlay = patch.findByPlay;
+    if (typeof patch.findByName === 'boolean') next.findByName = patch.findByName;
     if (CORNERS.some(([c]) => c === patch.cardCorner)) next.cardCorner = patch.cardCorner;
     if (patch.keep !== undefined) {
       if (!Number.isInteger(patch.keep) || patch.keep < 1 || patch.keep > 100) throw new Error('Keep between 1 and 100 backups.');
       next.keep = patch.keep;
     }
-    await this.#locked(() => this.#save(next));
+    await this.#locked(async () => {
+      await this.#save(next);
+      if (next.findByPlay === undefined && next.findByName === undefined) return;
+      for (const s of this.games.values()) if (s.status === 'none' && !s.missing) s.suggested = await this.#suggest(s.game);
+    });
     this.emit('changed');
   }
 
@@ -878,10 +949,46 @@ export class Engine extends EventEmitter<EngineEvents> {
   }
 
   /** What to ask when a game closes whose saves are not known. null when they are, or when it has a backup: missing saves have their own warning. */
-  askAboutNoSaves(appid: number): 'none' | null {
+  askAboutNoSaves(appid: number): 'none' | 'suggested' | null {
     const state = this.games.get(appid);
     if (this.away || state?.status !== 'none' || state.backups.length) return null;
-    return 'none';
+    return state.suggested.length ? 'suggested' : 'none';
+  }
+
+  /** The suggestion with this path, so that nothing else can be opened or used through it. */
+  suggestion(appid: number, place: string): SuggestedSave {
+    const found = this.#state(appid).suggested.find((s) => s.path === place);
+    if (!found) throw new Error('That suggestion is no longer there. Rescan and try again.');
+    return found;
+  }
+
+  #foundBy(appid: number): Record<string, 'played' | 'name'> {
+    const has = (list: string[] | undefined, p: string) => list?.some((x) => x.toLowerCase() === p.toLowerCase());
+    const found: Record<string, 'played' | 'name'> = {};
+    for (const p of this.settings.customFolders[appid] ?? []) {
+      if (has(this.settings.playSaves?.[appid], p)) found[p] = 'played';
+      else if (has(this.settings.namedSaves?.[appid], p)) found[p] = 'name';
+    }
+    return found;
+  }
+
+  async useSuggestion(appid: number, place: string): Promise<void> {
+    const { files, played } = this.suggestion(appid, place);
+    if (!played) await this.#locked(() => this.#save({ namedSaves: { ...this.settings.namedSaves, [appid]: [...new Set([...(this.settings.namedSaves?.[appid] ?? []), place])] } }));
+    if (files) return this.addFolder(appid, place);
+    return this.#locked(async () => {
+      const { game } = this.#state(appid), list = this.settings.customFolders[appid] ?? [];
+      if (!list.includes(place)) await this.#save({ customFolders: { ...this.settings.customFolders, [appid]: [...list, place] } });
+      await this.#update(game);
+    });
+  }
+
+  hideSuggestion(appid: number, place: string): Promise<void> {
+    return this.#locked(async () => {
+      this.suggestion(appid, place);
+      await this.#save({ notSaves: { ...this.settings.notSaves, [appid]: [...(this.settings.notSaves?.[appid] ?? []), place] } });
+      await this.#update(this.#state(appid).game);
+    });
   }
 
   addFolder(appid: number, folder: string): Promise<void> {
