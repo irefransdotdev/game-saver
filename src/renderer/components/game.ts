@@ -28,7 +28,7 @@ export function summary(g: GameView, inPage = false): Child[] {
   const count = plural(g.backups.length, 'backup');
   const links = inPage ? [] : [
     g.backups.length > 0 && h('span', {}, h('button', { class: 'link soft', 'data-key': `backups-${g.appid}`, 'aria-label': `Open the folder with ${count} of ${g.name}`, onclick: () => viewBackups(g) }, count), ` (${size(totalSize(g.backups))})`),
-    damaged > 0 && h('button', { class: 'link soft bad', 'data-key': `damaged-${g.appid}`, 'aria-label': `View ${plural(damaged, 'damaged backup')} of ${g.name}`, onclick: () => { go('game', g.appid); document.getElementById('backups')?.scrollIntoView(); } }, `${damaged} damaged`),
+    damaged > 0 && h('span', {}, h('button', { class: 'link soft bad', 'data-key': `damaged-${g.appid}`, 'aria-label': `View ${plural(damaged, 'damaged backup')} of ${g.name}`, onclick: () => { go('game', g.appid); document.getElementById('backups')?.scrollIntoView(); } }, `${damaged} damaged`)),
     g.folders.length > 0 && h('span', {}, h('button', { class: 'link soft', 'data-key': `view-${g.appid}`, 'aria-label': `Open save folder of ${g.name}`, title: g.folders.map((f) => f.path).join('\n'), onclick: () => viewLocation(g) }, 'Open save folder'), g.bytes > 0 && ` (${size(g.bytes)})`),
   ].filter(Boolean);
   return [
