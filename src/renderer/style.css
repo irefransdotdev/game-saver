@@ -7,7 +7,7 @@
 }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
-body { margin: 0; height: 100vh; display: grid; grid: 1fr auto / 200px 1fr; background: var(--bg); color: var(--text); overflow: hidden; }
+body { margin: 0; height: 100vh; display: grid; grid: minmax(0, 1fr) / 200px minmax(0, 1fr); background: var(--bg); color: var(--text); overflow: hidden; }
 h1, h2, p { margin: 0; }
 h1 { font-size: 22px; font-weight: 600; line-height: 1.25; overflow-wrap: anywhere; }
 h2 { font-size: 15px; font-weight: 600; }
@@ -37,9 +37,15 @@ button.danger:hover:not(:disabled) { background: #b02d24; }
 button.remove { background: #2b1b1d; border-color: #7d3f3a; color: var(--bad); } /* opens or does what can be undone: quieter than .danger */
 button.remove:hover:not(:disabled) { background: #3d2324; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-main:focus { outline: none; }
+main:focus, .scroll:focus { outline: none; }
+::-webkit-scrollbar { width: 10px; }
+::-webkit-scrollbar-track { background: none; }
+::-webkit-scrollbar-button { display: none; }
+::-webkit-scrollbar-thumb { background: #4a5361 content-box; border: 2px solid transparent; border-radius: 6px; min-height: 40px; }
+::-webkit-scrollbar-thumb:hover { background-color: #6b7686; }
 
-#nav { background: var(--side); padding: 16px 10px; display: flex; flex-direction: column; gap: 2px; overflow-y: auto; }
+#side { background: var(--side); display: flex; flex-direction: column; min-height: 0; }
+#nav { flex: 1; min-height: 0; padding: 16px 10px 8px; display: flex; flex-direction: column; gap: 2px; overflow-y: auto; }
 #nav button { border: 0; background: none; text-align: left; display: flex; justify-content: space-between; gap: 8px; padding: 8px 10px; color: var(--dim); }
 #nav button { align-items: center; }
 #nav .label { flex: 1; min-width: 0; }
@@ -50,6 +56,10 @@ main:focus { outline: none; }
 #nav .gap { flex: 1; min-height: 12px; }
 
 #main { overflow-y: auto; padding: 20px 24px 32px; scrollbar-gutter: stable; }
+/* Only the games scroll, under the buttons. */
+#main:has(> .scroll) { display: flex; flex-direction: column; overflow: hidden; padding: 20px 4px 0 24px; scrollbar-gutter: auto; }
+#main > .scroll { flex: 1; min-height: 0; overflow-y: auto; scrollbar-gutter: stable; margin-left: -10px; padding: 0 10px 20px; }
+#main:has(> .scroll) > .bar { padding-right: 20px; }
 .bar { display: flex; gap: 12px; align-items: center; margin-bottom: 16px; }
 .bar input { flex: 1; min-width: 0; max-width: 360px; }
 .bar .push { margin-left: auto; }
@@ -87,7 +97,7 @@ button:is(.done, .good):disabled { opacity: 1; }
 @keyframes pop { from { scale: .4; } 60% { scale: 1.25; } }
 @keyframes finished { from { background: #1d3a2a; } }
 /* Follows "Animation effects" in Windows' settings. */
-@media (prefers-reduced-motion: reduce) { .spin, .game.finished, .finished .done .icon { animation: none; } .game .fill { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .spin, .game.finished, .finished .done .icon { animation: none; } .game .fill { transition: none; } #status progress::-webkit-progress-bar { animation: none !important; } }
 .game .open { border: 0; background: none; padding: 0; text-align: left; white-space: normal; font-weight: 600; font-size: 15px; overflow-wrap: anywhere; }
 .game .open:hover { background: none; color: var(--accent); }
 .title { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; margin-bottom: 3px; }
@@ -145,19 +155,22 @@ section > header + .rows { border-top: 0; }
 .damagedline { color: var(--bad); margin-top: 4px; }
 .damagedline button { padding: 0 8px; }
 
-#status { grid-column: 1 / -1; background: var(--side); border-top: 1px solid var(--line); padding: 7px 16px; display: flex; gap: 16px; align-items: center; color: var(--dim); min-height: 36px; }
-#status > :first-child { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Progress is as tall as the two lines it replaces, so only the update button moves the menu above. */
+#status { flex: none; margin: 0 10px; padding-bottom: 12px; display: flex; flex-direction: column; color: var(--dim); font-size: 12px; line-height: 19px; font-variant-numeric: tabular-nums; }
+#status > div { margin: 0 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#status > .job { color: var(--text); } #status > .bad { color: var(--bad); }
+#status progress { appearance: none; width: calc(100% - 20px); height: 4px; margin: 7px 10px 8px; }
+#status progress::-webkit-progress-bar { background: var(--raised); border-radius: 2px; }
+#status progress::-webkit-progress-value { background: var(--accent); border-radius: 2px; }
+#status progress:indeterminate::-webkit-progress-bar { background: var(--accent); animation: pulse 1.4s ease-in-out infinite alternate; }
+@keyframes pulse { from { opacity: .25; } to { opacity: .9; } }
+#status button { padding: 5px 10px; margin-bottom: 8px; overflow: hidden; text-overflow: ellipsis; }
 .starting { display: block; }
-.starting #nav, .starting #status { display: none; }
+.starting #side { display: none; }
 .starting #main { height: 100%; display: grid; place-content: center; justify-items: center; padding: 16px; scrollbar-gutter: auto; }
 .starting .empty { padding: 0; }
 .start progress { width: min(320px, 80vw); height: 8px; margin-top: 14px; accent-color: var(--accent); }
-#status progress { width: 160px; height: 6px; accent-color: var(--accent); }
-#status .update { flex: none; }
-#status button { padding: 2px 10px; }
-#status > :nth-child(2):not(progress) { max-width: 50%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-
-#toasts { position: fixed; right: 18px; bottom: 50px; display: flex; flex-direction: column; gap: 8px; max-width: min(420px, 80vw); z-index: 2; }
+#toasts { position: fixed; right: 18px; bottom: 18px; display: flex; flex-direction: column; gap: 8px; max-width: min(420px, 80vw); z-index: 2; }
 .toast { background: var(--raised); border: 1px solid #3a4656; border-radius: 6px; padding: 10px 14px; box-shadow: 0 6px 20px #0008; overflow-wrap: anywhere; }
 .toast.error { border-color: #7d3f3a; background: #33201f; color: #ffc9c4; }
 
@@ -193,7 +206,7 @@ dialog ul.rows.plain { padding: 0; display: block; margin-bottom: 16px; }
 .toast .link { padding: 0 0 0 12px; }
 
 @media (max-width: 860px) {
-  body { grid-template-columns: 172px 1fr; }
+  body { grid-template-columns: 172px minmax(0, 1fr); }
   #main { padding: 16px; }
   .bar { flex-wrap: wrap; gap: 8px; }
   .bar input { flex: 1 0 100%; max-width: none; }
@@ -206,3 +219,4 @@ dialog ul.rows.plain { padding: 0; display: block; margin-bottom: 16px; }
   [data-tip]:is(:hover, :focus-visible)::after { left: 0; top: auto; bottom: calc(100% + 8px); translate: none; }
   .hero { height: 120px; }
 }
+  #main:has(> .scroll) { padding: 16px 0 0 16px; }

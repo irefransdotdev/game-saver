@@ -2,7 +2,7 @@
 import type { ReadyView, Saver, StartingView } from '../shared/api.ts';
 import { errorMessage } from '../shared/errors.ts';
 import type { Progress } from '../shared/types.ts';
-import { $, h } from './dom.ts';
+import { $, h, scroller } from './dom.ts';
 import { unfinished } from './format.ts';
 
 declare global { interface Window { saver: Saver } }
@@ -92,6 +92,6 @@ export async function measureCache(): Promise<void> {
 export function go(page: Page, appid: number | null = null): void {
   ui.page = page; ui.appid = appid;
   render();
-  $('main').scrollTop = 0;
+  scroller().scrollTop = 0;
   if (page === 'settings') measureCache();
 }

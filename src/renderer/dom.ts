@@ -13,6 +13,8 @@ export interface Props {
 }
 /** Parts of index.html that are always there. */
 export const $ = (id: string) => document.getElementById(id) as HTMLElement;
+/** What scrolls: only the list of games on its page, so its buttons stay in reach, or else the whole page. */
+export const scroller = () => document.querySelector<HTMLElement>('#main > .scroll') ?? $('main');
 export const dialog = $('dialog') as HTMLDialogElement;
 export const inputOf = (e: Event) => e.target as HTMLInputElement;
 

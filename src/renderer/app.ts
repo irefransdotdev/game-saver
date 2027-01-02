@@ -3,7 +3,7 @@ import { errorMessage } from '../shared/errors.ts';
 import { startScreen } from './components/progress.ts';
 import { renderNav } from './components/sidebar.ts';
 import { renderStatus } from './components/status-bar.ts';
-import { $, dialog, h } from './dom.ts';
+import { $, dialog, h, scroller } from './dom.ts';
 import { unfinished } from './format.ts';
 import { gamePage } from './pages/game.ts';
 import { listPage, updateBatch, updateRow } from './pages/list.ts';
@@ -25,14 +25,14 @@ function render(): void {
     return;
   }
   renderNav();
-  const top = $('main').scrollTop;
+  const top = scroller().scrollTop;
   const content = ui.page === 'settings' ? settingsPage() : ui.page === 'game' ? gamePage() : ui.page === 'trash' ? trashPage() : listPage();
   $('main').replaceChildren(...content.flat().filter((c) => c !== null && c !== undefined && c !== false));
-  $('main').scrollTop = top;
+  scroller().scrollTop = top;
   if (active) {
     const el = document.querySelector<HTMLInputElement | HTMLButtonElement>(`[data-key="${CSS.escape(active)}"]`);
     if (el && !el.disabled) { el.focus({ preventScroll: true }); if (caret !== null && el instanceof HTMLInputElement) el.setSelectionRange(caret, caret); }
-    else if (!dialog.open) $('main').focus({ preventScroll: true });
+    else if (!dialog.open) scroller().focus({ preventScroll: true });
   }
 }
 
