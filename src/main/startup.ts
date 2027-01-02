@@ -1,6 +1,7 @@
 // Creates the engine, connects it to the window and tray, and runs the first check.
 import { app } from 'electron';
 import fs from 'node:fs';
+import { catchUpNotice, listNames } from '../shared/catch-up.ts';
 import { errorMessage } from '../shared/errors.ts';
 import type { Env, SystemAccess } from '../shared/types.ts';
 import { saveLastView } from './data/cache.ts';
@@ -11,6 +12,7 @@ import { notify, updateTray } from './tray.ts';
 import { send } from './window.ts';
 
 let saveTimer: NodeJS.Timeout | undefined;
+let caughtUp = false;
 
 export function createEngine(): void {
   let sys: SystemAccess = system;
@@ -32,6 +34,19 @@ export function createEngine(): void {
   });
 }
 
+/** One notification for the whole run, not one per game. */
+async function catchUp(): Promise<void> {
+  try {
+    const { created, failed } = await state.engine.catchUp(() => state.quitting);
+    if (created.length) { const { title, text } = catchUpNotice(created); notify(title, text); }
+    if (!failed.length) return;
+    const names = listNames(failed.map((f) => f.name));
+    state.lastError = `Backup failed for ${names}`;
+    updateTray();
+    notify('Backup failed', `${names}: ${failed[0].error}`, 'error');
+  } catch (e) { notify('Backup failed', errorMessage(e), 'error'); }
+}
+
 /** Many changes can arrive at once (backing up every game), so they are saved together. */
 function rememberView(): void {
   clearTimeout(saveTimer);
@@ -51,6 +66,7 @@ async function init(): Promise<void> {
   } catch (e) { state.startError = errorMessage(e); }
   updateTray();
   send('changed');
+  if (state.ready && !caughtUp) { caughtUp = true; void catchUp(); } // not awaited: it must not delay the start
 }
 
 /** Runs the first check, or tries again after it failed. */

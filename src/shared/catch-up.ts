@@ -1,0 +1,15 @@
+// What is said after catching up on games played while the app was closed.
+
+/** "A", "A and B", "A, B and C", then "A, B, C and 2 more". Notifications have little room. */
+export function listNames(names: string[]): string {
+  const shown = names.length > 3 ? [...names.slice(0, 3), `${(names.length - 3).toLocaleString()} more`] : names;
+  return shown.length > 1 ? `${shown.slice(0, -1).join(', ')} and ${shown.at(-1)}` : shown[0] ?? '';
+}
+
+export function catchUpNotice(names: string[]): { title: string; text: string } {
+  const one = names.length === 1;
+  return {
+    title: `Caught up on ${names.length.toLocaleString()} ${one ? 'game' : 'games'}`,
+    text: `${listNames(names)} changed while Game Saver was closed. ${one ? 'Its' : 'Their'} saves are backed up now.`,
+  };
+}

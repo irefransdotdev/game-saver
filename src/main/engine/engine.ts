@@ -236,8 +236,10 @@ export class Engine extends EventEmitter<EngineEvents> {
     });
   }
 
-  backup(appid: number, reason: Reason = 'manual', batch?: Batch): Promise<BackupResult> {
+  /** `wanted` is asked once the game's turn in the queue has come; on false nothing is done. */
+  backup(appid: number, reason: Reason = 'manual', batch?: Batch, wanted?: () => Promise<boolean>): Promise<BackupResult> {
     return this.#working('backup', this.games.get(appid)?.game.name ?? '', async () => {
+      if (wanted && !await wanted()) return { status: 'unchanged', files: 0 };
       const { game } = this.#state(appid);
       const located = reason === 'auto' ? await waitUntilSettled(() => this.#locate(game), this.settle) : await this.#locate(game);
       const result = await this.#snapshot(game, located, reason, batch);
@@ -261,6 +263,34 @@ export class Engine extends EventEmitter<EngineEvents> {
     }
     this.emit('progress', { action: 'backup', done: count, total: count });
     return totals;
+  }
+
+  /**
+   * Backs up what was played while the app was closed. Games never backed up are left alone, so a whole library
+   * is not copied unasked, and games being played are left to the watcher.
+   */
+  async catchUp(shouldStop: () => boolean = () => false): Promise<{ created: string[]; failed: BackupAllResult['failed'] }> {
+    const created: string[] = [], failed: BackupAllResult['failed'] = [];
+    const stop = () => shouldStop() || !this.settings.autoBackup;
+    const todo = [...this.games.values()].filter((s) => s.status === 'changed').map((s) => s.game).sort((a, b) => a.name.localeCompare(b.name));
+    const count = todo.length;
+    let shown = false;
+    for (const [index, game] of todo.entries()) {
+      if (stop()) break;
+      // Asked inside the queue, as settings, saves and running games change while earlier jobs finish.
+      const wanted = async () => {
+        if (stop() || this.games.get(game.appid)?.status !== 'changed') return false;
+        const now = await this.sys.readRunningApps(this.#watched()); // the watcher may not have looked yet
+        if ([game.appid, ...game.aliases].some((id) => now.has(id))) return false;
+        shown = true;
+        this.emit('progress', { action: 'backup', appid: game.appid, name: game.name, index, count, done: index, total: count });
+        return true;
+      };
+      try { if ((await this.backup(game.appid, 'auto', { index, count }, wanted)).status === 'created') created.push(game.name); }
+      catch (e) { failed.push({ name: game.name, error: errorMessage(e) }); }
+    }
+    if (shown) this.emit('progress', { action: 'backup', done: count, total: count });
+    return { created, failed };
   }
 
   /** Shows whether playing changed the saves, without backing them up. */
