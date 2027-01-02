@@ -16,6 +16,9 @@ export function catchUpNotice(names: string[], back = false): { title: string; t
   };
 }
 
+/** When the newest backup is damaged but the saves are still there. */
+export const againNotice = (name: string): { title: string; text: string } => ({ title: 'Your newest backup is damaged', text: `${name} still has its saves on this PC. Click to back it up again.` });
+
 /** page: where a click leads, when it is about one game. */
 export function damagedNotice(found: DamagedBackup[]): { title: string; text: string; page?: string } {
   const games = [...new Map(found.map((b) => [b.appid, b.name]))], n = found.length;

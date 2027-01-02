@@ -126,6 +126,7 @@ section > header + .rows { border-top: 0; }
 .path { font-family: "Cascadia Mono", Consolas, monospace; font-size: 12.5px; overflow-wrap: anywhere; user-select: text; }
 .tag { color: var(--dim); border: 1px solid var(--line); border-radius: 4px; padding: 0 6px; font-size: 12px; margin-left: 8px; white-space: nowrap; }
 .tag.latest { color: var(--ok); border-color: #2b6b45; background: #163322; }
+.tag.lastgood { color: var(--warn); border-color: #6b5426; background: #2c2515; }
 .tag.bad { color: var(--bad); border-color: #7d3f3a; }
 
 .empty { padding: 56px 16px; text-align: center; color: var(--dim); }

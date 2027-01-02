@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { backupAllLabel, backupToRestore, checkedText, latestBackup } from '../src/shared/labels.ts';
+import { backupAllLabel, backupToRestore, checkedText, latestBackup, newerDamaged, newestDamaged, recency } from '../src/shared/labels.ts';
 import type { BackupInfo, GameStatus } from '../src/shared/types.ts';
 
 const label = (...all: GameStatus['status'][]) => backupAllLabel(all.map((status) => ({ status })));
@@ -36,4 +36,17 @@ test('labels: checking a game again says whether it is fixed', () => {
   assert.equal(text(3, 1, 1), '1 backup of A is still damaged');
   assert.equal(text(3, 2, 1), '2 backups of A are damaged');
   assert.equal(text(2, 0, 1, 1), '1 backup of A could not be checked');
+});
+
+test('labels: an older backup is never called the latest', () => {
+  const b = (createdAt: number, more: Partial<BackupInfo> = {}): BackupInfo => ({ id: String(createdAt), createdAt, reason: 'auto', pinned: false, bytes: 1, files: 1, damaged: false, ...more });
+  const say = (...all: BackupInfo[]) => all.map((x) => recency(all, x));
+  assert.deepEqual(say(b(3), b(2), b(1)), ['latest', null, null]);
+  assert.deepEqual(say(b(3, { damaged: true }), b(2, { damaged: true }), b(1)), ['latest', null, 'last good']);
+  assert.deepEqual(say(b(3, { reason: 'imported' }), b(2), b(1, { damaged: true })), [null, 'latest', null]);
+  assert.deepEqual(say(b(1, { damaged: true })), ['latest']);
+  const all = [b(4, { reason: 'imported' }), b(3, { damaged: true }), b(2), b(1, { reason: 'imported' })];
+  assert.equal(newestDamaged(all), true);
+  assert.deepEqual(all.map((x) => newerDamaged(all, x)), [null, null, all[1], null]);
+  assert.equal(newerDamaged([b(2), b(1)], b(1)), null);
 });

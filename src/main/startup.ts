@@ -1,8 +1,9 @@
 // Creates the engine, connects it to the window and tray, and runs the first check.
 import { app } from 'electron';
 import fs from 'node:fs';
-import { catchUpNotice, damagedNotice, listNames } from '../shared/catch-up.ts';
+import { againNotice, catchUpNotice, damagedNotice, listNames } from '../shared/catch-up.ts';
 import { errorMessage } from '../shared/errors.ts';
+import { needsBackup, newestDamaged } from '../shared/labels.ts';
 import type { Env, SystemAccess } from '../shared/types.ts';
 import { saveLastView } from './data/cache.ts';
 import { Engine } from './engine/engine.ts';
@@ -27,11 +28,13 @@ export function createEngine(): void {
   state.engine.on('progress', (p) => { state.progress = p; send('progress', p); });
   state.engine.on('saves-missing', (g) => {
     send('saves-missing', g);
-    notify('Saves are missing', `${g.name} has no saves on this PC any more. Click to restore your last backup.`, 'error', `game-${g.appid}`);
+    notify('Saves are missing', `${g.name} has no saves on this PC any more. Click to restore your last ${newestDamaged(state.engine.games.get(g.appid)?.backups ?? []) ? 'good ' : ''}backup.`, 'error', `game-${g.appid}`);
   });
   state.engine.on('backups-damaged', (found) => {
     const { title, text, page } = damagedNotice(found);
-    notify(title, text, 'error', page);
+    const only = page ? state.engine.games.get(found[0].appid) : undefined;
+    const again = only && newestDamaged(only.backups) && needsBackup(only) ? againNotice(only.game.name) : { title, text };
+    notify(again.title, again.text, 'error', page);
   });
   state.engine.on('backups-back', () => {
     state.lastError = null;
@@ -43,7 +46,7 @@ export function createEngine(): void {
     if (r.status === 'created') notify('Saves backed up', `${r.name}: ${r.files} ${r.files === 1 ? 'file' : 'files'}`);
     state.lastError = r.status === 'failed' ? `Backup failed for ${r.name}` : null;
     updateTray();
-    if (r.status === 'failed') notify('Backup failed', `${r.name}: ${r.error}`, 'error');
+    if (r.status === 'failed') notify('Backup failed', `${r.name} was not backed up after you closed it. Click to try again.`, 'error', `game-${r.appid}`);
   });
 }
 
@@ -56,7 +59,7 @@ async function catchUp(back = false): Promise<void> {
     const names = listNames(failed.map((f) => f.name));
     state.lastError = `Backup failed for ${names}`;
     updateTray();
-    notify('Backup failed', `${names}: ${failed[0].error}`, 'error');
+    notify('Backup failed', `${names}: ${failed[0].error}`, 'error', 'needs');
   } catch (e) { notify('Backup failed', errorMessage(e), 'error'); }
 }
 

@@ -1,5 +1,5 @@
 // The parts of a game shown in the list and on its own page.
-import { backupToRestore, latestBackup, needsBackup, onlyDamagedLeft } from '../../shared/labels.ts';
+import { backupToRestore, latestBackup, needsBackup, newestDamaged, onlyDamagedLeft } from '../../shared/labels.ts';
 import { totalSize } from '../../shared/cleanup.ts';
 import type { GameView } from '../../shared/types.ts';
 import { addFolder, backup, viewBackups, viewLocation } from '../actions.ts';
@@ -10,18 +10,16 @@ import type { Child } from '../dom.ts';
 import { ago, date, hasSaves, plural, size, unfinished } from '../format.ts';
 import { current, finishedAgo, go, ui } from '../state.ts';
 
-/** True when the last backup made here, on its own or by hand, no longer holds what was saved. */
-export const newestDamaged = (g: GameView) => g.backups.find((b) => b.reason !== 'imported')?.damaged === true;
-
 /** Two steady lines: what state the saves are in and when they were last backed up, then the backups and the saves. Every size stands next to what it measures. inPage: the sections below show the sizes. */
 export function summary(g: GameView, inPage = false): Child[] {
   const own = latestBackup(g.backups);
+  const older = newestDamaged(g.backups);
   const relative = own ? ago(own.createdAt) : '';
   const damaged = g.backups.filter((b) => b.damaged).length;
   const [state, text] = g.running ? ['running', g.status === 'away' ? 'Playing now' : 'Playing now, backs up when it closes'] : [g.status, {
     ok: () => (own ? `Backed up ${relative === date(own.createdAt) ? '' : relative}`.trim() : 'Same as a shared save'),
-    changed: () => (newestDamaged(g) ? 'Newest backup is damaged' : 'Changed since last backup'),
-    never: () => 'Not backed up yet',
+    changed: () => (g.failed ? 'Backup failed' : newestDamaged(g.backups) ? 'Newest backup is damaged' : 'Changed since last backup'),
+    never: () => (g.failed ? 'Backup failed' : 'Not backed up yet'),
     away: () => AWAY,
     none: () => (current().away || onlyDamagedLeft(g) ? 'No saves on this PC' : g.backups.some((b) => !b.damaged) ? 'No saves on this PC, backup available' : 'No saves found'),
   }[g.status]()];
@@ -33,7 +31,7 @@ export function summary(g: GameView, inPage = false): Child[] {
   ].filter(Boolean);
   return [
     h('div', { class: 'facts num' }, h('span', { class: `state ${backupToRestore(g) || onlyDamagedLeft(g) ? 'missing' : state}` }, text),
-      own && h('time', { datetime: new Date(own.createdAt).toISOString(), title: 'Last backup' }, date(own.createdAt))),
+      own && h('time', { datetime: new Date(own.createdAt).toISOString(), title: older ? 'Last good backup' : 'Last backup' }, `${older ? 'Last good: ' : ''}${date(own.createdAt)}`)),
     links.length > 0 && h('div', { class: 'facts num' }, links)];
 }
 

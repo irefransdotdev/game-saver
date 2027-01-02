@@ -19,7 +19,7 @@ import type { ManifestOptions } from '../data/manifest.ts';
 import type { SettleOptions } from './watcher.ts';
 import type { Account, Action, AutoBackupResult, Away, BackupAccounts, BackupAllResult, BackupResult, CheckResult, CheckState, CopyProgress, DamagedBackup, Drive, EmptyResult, Env, Game, GameRef, GameStatus, LibraryView, LocatedSaves, LocationPlan, LocationResult, Manifest, Move, OnProgress, Problem, Progress, Reason, RestorePreview, ScanStep, Settings, Snapshot, Stored, SystemAccess, TrashItem, TrashRef } from '../../shared/types.ts';
 import { errorCode, errorMessage } from '../../shared/errors.ts';
-import { latestBackup, needsBackup } from '../../shared/labels.ts';
+import { latestBackup, needsBackup, newestDamaged } from '../../shared/labels.ts';
 import { driveLow, keptBecause, totalSize } from '../../shared/cleanup.ts';
 
 const win = path.win32;
@@ -70,6 +70,8 @@ export class Engine extends EventEmitter<EngineEvents> {
   games = new Map<number, GameState>();
   /** Games that closed with their saves gone, until saves are seen again. Kept apart because every check rebuilds the state. */
   #missing = new Set<number>();
+  /** Why the last backup of a game failed. Kept apart for the same reason. */
+  #failed = new Map<number, string>();
   trash: TrashItem[] = [];
   #purgeTimer?: NodeJS.Timeout;
   warnings: string[] = [];
@@ -250,19 +252,22 @@ export class Engine extends EventEmitter<EngineEvents> {
     if (!this.away) try { snaps = await listSnapshots(this.settings.backupDir, game); } catch { /* drive missing */ }
     const has = located.files.some((f) => f.size > 0) || located.registry.length > 0;
     if (has) this.#missing.delete(game.appid);
-    // Any snapshot counts: after restoring an older one, the saves match that one and not the newest.
+    // Any snapshot counts: after restoring an older one, the saves match that one and not the newest. Unless the newest is damaged: then a fresh one is due.
     let alike = snaps.filter((s) => !s.damaged && looksUnchanged(located.files, s) && located.registry.length === s.registry.length);
     if (alike.length && located.registry.length) {
       try { const now = await hashRegistry(located.registry, this.sys.registry); alike = alike.filter((s) => sameRegistry(now, s)); } catch { alike = []; } // not sure it is safe, so offer a backup
     }
+    const status = !has ? 'none' : this.away ? 'away' : alike.length && !newestDamaged(snaps) ? 'ok' : snaps.some((s) => s.reason !== 'imported') ? 'changed' : 'never';
+    if (status === 'ok' || status === 'none') this.#failed.delete(game.appid);
     return {
       game,
       files: located.files.length, registry: located.registry.length,
       bytes: located.files.reduce((n, f) => n + f.size, 0),
       folders: located.folders,
-      status: !has ? 'none' : this.away ? 'away' : alike.length ? 'ok' : snaps.some((s) => s.reason !== 'imported') ? 'changed' : 'never',
+      status,
       steamCloud: Boolean(this.appinfo.get(game.appid)?.ufs?.quota),
       missing: this.#missing.has(game.appid),
+      failed: this.#failed.get(game.appid),
       backups: snaps.map((s) => ({ id: s.id, createdAt: s.createdAt, reason: s.reason, pinned: s.pinned, bytes: s.totalBytes, files: s.files.length + s.registry.length, originalCreatedAt: s.originalCreatedAt, damaged: s.damaged === true, problem: s.damaged ? s.problem : undefined })),
     };
   }
@@ -336,10 +341,18 @@ export class Engine extends EventEmitter<EngineEvents> {
       if (wanted && !await wanted()) return { status: 'unchanged', files: 0 };
       const { game } = this.#state(appid);
       await this.#assertReachable();
-      const located = reason === 'auto' ? await waitUntilSettled(() => this.#locate(game), this.settle) : await this.#locate(game);
-      const result = await this.#snapshot(game, located, reason, batch);
-      await this.#update(game);
-      return { status: result.status, files: result.snapshot?.files.length ?? 0 };
+      try {
+        const located = reason === 'auto' ? await waitUntilSettled(() => this.#locate(game), this.settle) : await this.#locate(game);
+        const result = await this.#snapshot(game, located, reason, batch);
+        await this.#update(game);
+        return { status: result.status, files: result.snapshot?.files.length ?? 0 };
+      } catch (e) {
+        if (!await this.#look()) { // backups that cannot be reached are shown in their own way
+          this.#failed.set(appid, errorMessage(e));
+          await this.#update(game).catch(() => {});
+        }
+        throw e;
+      }
     });
   }
 
@@ -408,7 +421,7 @@ export class Engine extends EventEmitter<EngineEvents> {
     else {
       try { this.emit('auto-backup', { name: game.name, ...(await this.backup(game.appid, 'auto')) }); }
       catch (e) {
-        if (await this.findBackups()) this.emit('auto-backup', { name: game.name, status: 'failed', error: errorMessage(e) });
+        if (await this.findBackups()) this.emit('auto-backup', { name: game.name, appid: game.appid, status: 'failed', error: errorMessage(e) });
         else await this.#owe(game);
       }
     }

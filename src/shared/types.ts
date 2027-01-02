@@ -157,6 +157,8 @@ export interface GameStatus {
   backups: BackupInfo[];
   /** The saves were gone when the game last closed, although there is a backup. */
   missing: boolean;
+  /** Why the last backup failed, until one works or none is needed. */
+  failed?: string;
 }
 
 export interface GameView extends GameStatus, GameRef {
@@ -193,7 +195,7 @@ export interface LibraryView {
 
 export interface BackupResult { status: 'created' | 'unchanged' | 'empty'; files: number }
 export interface BackupAllResult { created: number; unchanged: number; empty: number; failed: { name: string; error: string }[] }
-export type AutoBackupResult = { name: string } & (BackupResult | { status: 'failed'; error: string } | { status: 'away' });
+export type AutoBackupResult = { name: string } & (BackupResult | { status: 'failed'; appid: number; error: string } | { status: 'away' });
 export interface BackupAccounts { sources: Account[]; targets: Account[]; active: number | null }
 
 export interface RestorePreview {

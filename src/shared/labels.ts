@@ -8,6 +8,20 @@ export const needsBackup = (g: HasStatus) => g.status === 'never' || g.status ==
 /** The newest backup that is not damaged and did not come from someone else. Expects the newest first. */
 export const latestBackup = <T extends Pick<BackupInfo, 'reason'> & { damaged?: boolean }>(backups: T[]): T | undefined => backups.find((b) => !b.damaged && b.reason !== 'imported');
 
+const newestOwn = <T extends Pick<BackupInfo, 'reason'>>(backups: T[]): T | undefined => backups.find((b) => b.reason !== 'imported');
+
+/** True when the last backup made here, on its own or by hand, no longer holds what was saved. */
+export const newestDamaged = (backups: (Pick<BackupInfo, 'reason'> & { damaged?: boolean })[]): boolean => newestOwn(backups)?.damaged === true;
+
+/** "latest" is always the newest one made here, damaged or not. The good one before a damaged newest is the "last good". */
+export const recency = (backups: BackupInfo[], b: BackupInfo): 'latest' | 'last good' | null => (b === newestOwn(backups) ? 'latest' : b === latestBackup(backups) ? 'last good' : null);
+
+/** The damaged newest backup that this older one would be restored instead of. */
+export function newerDamaged(backups: BackupInfo[], b: BackupInfo): BackupInfo | null {
+  const newest = newestOwn(backups);
+  return newest?.damaged && b.reason !== 'imported' && b.createdAt < newest.createdAt ? newest : null;
+}
+
 /**
  * The backup to offer when a game has no saves on this PC, and why: they were gone when it closed, or it is installed
  * and ready to play without them. Uninstalled games normally have no saves, so they get no offer.

@@ -309,3 +309,21 @@ test('one game can be checked again: it reads contents too, and Settings stays i
   await fs.rename(s.backupDir, `${s.backupDir} away`);
   await assert.rejects(s.engine.checkGame(500));
 });
+
+test('a damaged newest backup needs a fresh one, even when an older one holds the same saves', async (t) => {
+  const s = await setup(t);
+  const one = await s.backUp('one');
+  const two = await s.backUp('two');
+  await s.engine.restore(500, one.id); // the saves are those of the older backup again
+  for (const x of await s.snaps()) if (x.reason === 'pre-restore') await fs.rm(x.dir, { recursive: true });
+  await s.engine.scan();
+  assert.equal(s.state().status, 'ok');
+  await fs.rm(two.stored);
+  await s.engine.quickLook();
+  assert.equal(s.state().status, 'changed');
+  assert.equal((await s.engine.backup(500)).status, 'created');
+  assert.equal(s.state().status, 'ok');
+  await fs.rm(one.stored); // an older damaged one changes nothing
+  await s.engine.quickLook();
+  assert.equal(s.state().status, 'ok');
+});

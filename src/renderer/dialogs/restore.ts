@@ -1,6 +1,6 @@
 // Choosing a backup to restore, and confirming before anything is overwritten.
 import { errorMessage } from '../../shared/errors.ts';
-import { latestBackup } from '../../shared/labels.ts';
+import { newerDamaged, recency } from '../../shared/labels.ts';
 import type { GameView, Move, RestorePreview } from '../../shared/types.ts';
 import { dialog, field, h, options } from '../dom.ts';
 import { REASONS, date, person, plural, size } from '../format.ts';
@@ -48,8 +48,10 @@ export function openRestore(g: GameView, chosen?: string): void {
     try {
       const p = await saver.call('previewRestore', g.appid, select.value, m);
       if (mine !== request) return;
+      const picked = g.backups.find((b) => b.id === select.value), newer = picked && newerDamaged(g.backups, picked);
       const moving = m && m.from !== m.to;
       info.replaceChildren(h('ul', {},
+        newer && h('li', { class: 'caution' }, `This is not your newest backup. The one from ${date(newer.createdAt)} is damaged, so anything you played after ${date(picked.createdAt)} may be missing.`),
         h('li', {}, `${plural(p.files + p.registry, 'item')} will be restored. ${p.replaces ? `${plural(p.replaces, 'current file')} will be replaced.` : 'No current files will be replaced.'}`),
         p.replaces > 0 && h('li', {}, 'Your current saves are backed up first, so you can undo this.'),
         moving && (p.ownerInside
@@ -63,7 +65,7 @@ export function openRestore(g: GameView, chosen?: string): void {
 
   const select = h('select', { id: 'restore-pick', onchange: () => pick(select.value) },
     options(good.map((b): [string, string] => {
-      const tags = [b === latestBackup(g.backups) && 'latest', REASONS[b.reason]?.toLowerCase()].filter(Boolean).join(', ');
+      const tags = [recency(g.backups, b), REASONS[b.reason]?.toLowerCase()].filter(Boolean).join(', ');
       return [b.id, `${date(b.createdAt)}, ${size(b.bytes)}${tags && ` (${tags})`}`];
     }), chosen));
   function restore(): void {

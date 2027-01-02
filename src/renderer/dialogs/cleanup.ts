@@ -1,7 +1,8 @@
 // Making room: choosing backups to delete, and emptying the Trash. Deleted backups wait in the Trash.
 import { TRASH_DAYS, canDelete, keptBecause, totalSize } from '../../shared/cleanup.ts';
-import { latestBackup, onlyDamagedLeft, usableFiles } from '../../shared/labels.ts';
+import { latestBackup, newestDamaged, onlyDamagedLeft, usableFiles } from '../../shared/labels.ts';
 import type { BackupInfo, GameView, TrashItem } from '../../shared/types.ts';
+import { recencyTag } from '../components/tag.ts';
 import { driveName } from '../components/space.ts';
 import { dialog, h, inputOf } from '../dom.ts';
 import { REASONS, date, plural, size } from '../format.ts';
@@ -11,7 +12,7 @@ const title = (text: string) => h('h2', { id: 'dialog-title' }, text);
 const cancel = (text = 'Cancel') => h('button', { type: 'button', onclick: () => dialog.close() }, text);
 const show = () => { if (!dialog.open) dialog.showModal(); };
 
-const KEPT = { latest: 'Your latest backup is always kept', pinned: 'Pinned. Unpin it first to delete it' };
+const KEPT = { latest: 'Your latest backup is always kept', good: 'Your last good backup is always kept', pinned: 'Pinned. Unpin it first to delete it' };
 
 export function openCleanup(g: GameView): void {
   const picked = new Set<string>();
@@ -27,10 +28,10 @@ export function openCleanup(g: GameView): void {
 
   const row = (b: BackupInfo) => {
     const kept = keptBecause(g.backups, b);
-    const why = kept ? KEPT[kept] : b.reason === 'pre-restore' && 'Your saves from just before you restored an older backup';
+    const why = kept ? KEPT[kept === 'latest' && newestDamaged(g.backups) ? 'good' : kept] : b.reason === 'pre-restore' && 'Your saves from just before you restored an older backup';
     const box = h('input', { type: 'checkbox', disabled: Boolean(kept), onchange: (e) => { if (inputOf(e).checked) picked.add(b.id); else picked.delete(b.id); update(); } });
     return h('label', { class: kept ? 'pick kept' : 'pick' }, box,
-      h('span', {}, h('span', { class: 'num' }, date(b.createdAt)), b === latestBackup(g.backups) && h('span', { class: 'tag latest' }, 'Latest'),
+      h('span', {}, h('span', { class: 'num' }, date(b.createdAt)), recencyTag(g.backups, b),
         REASONS[b.reason] && h('span', { class: 'tag' }, REASONS[b.reason]), b.pinned && h('span', { class: 'tag' }, 'Pinned'), b.damaged && h('span', { class: 'tag bad' }, 'Damaged'),
         why && h('div', { class: 'dim small' }, why)),
       h('span', { class: 'num dim' }, size(b.bytes)));
@@ -49,7 +50,7 @@ export function openCleanup(g: GameView): void {
     dialog.replaceChildren(
       title(`Delete ${n} of ${g.name}?`),
       h('ul', { class: 'num' }, list.map((b) => h('li', {}, `${date(b.createdAt)}, ${size(b.bytes)}`))),
-      h('p', { class: 'dim num' }, `${them[0]} to the Trash, where you can recover ${them[1]} for ${TRASH_DAYS} days. The ${size(totalSize(list))} is freed after that, or as soon as you empty it.${latestBackup(g.backups) ? ' Your latest backup is kept.' : ''}`),
+      h('p', { class: 'dim num' }, `${them[0]} to the Trash, where you can recover ${them[1]} for ${TRASH_DAYS} days. The ${size(totalSize(list))} is freed after that, or as soon as you empty it.${latestBackup(g.backups) ? ` Your ${newestDamaged(g.backups) ? 'last good' : 'latest'} backup is kept.` : ''}`),
       h('div', { class: 'actions' }, back, h('button', { class: 'danger', type: 'button', onclick: () => {
         dialog.close();
         run(`game-${g.appid}`, 'Deleting', async () => {
