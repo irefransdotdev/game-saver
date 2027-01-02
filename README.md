@@ -14,12 +14,22 @@ Game Saver checks for a newer version when it starts and every 6 hours. When the
 
 ## Use it
 
-Open **Game Saver** from the desktop shortcut. Closing the window leaves it in the tray, where it backs up each game after you close it. Quit from the tray icon's menu.
+Open **Game Saver** from the desktop shortcut. Closing the window leaves it in the tray, where it backs up each game after you close it. Quit from the tray icon's menu. Games you played while it was not running are backed up the next time it opens, if they already had a backup.
 
 The dot on the tray icon shows what it is doing: green is watching, orange is working, grey is paused, red means a backup failed. Hover over it for details.
 
 **Before you uninstall a game**, check that it says "Backed up". Some games keep saves in their install folder, which Steam deletes.
 **To go back to a game**, reinstall it, then choose Restore. If Steam asks which save to keep, choose the local one.
+
+## Keep your backups safe
+
+- **Saves gone:** if a game closes and its saves are missing, Game Saver warns you and offers to restore your last backup. The page of an installed game that has a backup but no saves offers it too, for example after you reinstall a game.
+- **Damaged backups:** when it starts and on every Rescan, Game Saver looks for backup files that are missing or have the wrong size, and tells you. **Check backups**, in Settings, also reads every file to find changed contents. Damaged backups are marked, with the files that are wrong, and cannot be restored or shared. They cannot be repaired, but if you moved or renamed a file yourself, put it back and choose Rescan. Delete moves a damaged backup to the Trash.
+- **Free up space** appears when one game's backups use more than 5 GB, or when the backup drive has less than 10% free. You choose what to delete. The latest backup and pinned ones are always kept.
+- **Backups that can't be reached** are noticed. If the backup drive is unplugged or the backup folder was moved, Game Saver says so and does not start a second set of backups by itself. Once the backups are back, it catches up on the games you played meanwhile. If you moved the folder, choose where it is now.
+- **Trash** holds the backups you delete for 30 days. Recover them there, or empty it to get the space back sooner. Backups removed by the "Backups to keep per game" limit do not go to the Trash.
+
+Delete backups in the app, not in their folder, so you can still recover them.
 
 ## Move a save to another Steam account, or share it
 
@@ -30,7 +40,7 @@ Game Saver changes the account ID in folder and file names. It does not change w
 
 ## Where things are
 
-- Backups: `E:\GameSaves` unless you change it in Settings (on a PC without an E: drive, the drive with the most free space). Inside: `<game> [<app id>]\<date>\files`. Ordinary files you can copy by hand.
+- Backups: `E:\GameSaves` unless you change it in Settings (on a PC without an E: drive, the drive with the most free space). Inside: `<game> [<app id>]\<date>\files`. Ordinary files you can copy by hand. Deleted backups wait in the `Trash` folder there.
 - Settings and the save database: `%APPDATA%\Game Saver`
 
 Save locations come from Steam's own cloud rules, Steam's cloud folders, the [Ludusavi manifest](https://github.com/mtkennerly/ludusavi-manifest) (data from PCGamingWiki), and folders you add. The app goes online only to download that manifest, to look for and download new versions on GitHub, and to fetch a game's image from Steam's public servers when Steam has not cached it. Those image requests contain the game's app ID. Images are kept in `%APPDATA%\Game Saver\art`.
