@@ -310,6 +310,29 @@ test('auto backup when the game closes, including saves written late; off switch
   assert.equal(fired, false);
 });
 
+test('the cards can be in any corner, and nowhere else', async (t) => {
+  const s = await setup(t);
+  await s.engine.init();
+  assert.equal(s.engine.settings.cardCorner, 'top-right');
+  await s.engine.updateSettings({ cardCorner: 'bottom-left' });
+  await s.engine.updateSettings({ cardCorner: 'middle' as never });
+  assert.equal(s.engine.settings.cardCorner, 'bottom-left');
+});
+
+test('a game without saves is asked about each time, and never when it has a backup', async (t) => {
+  const s = await setup(t);
+  await s.engine.init();
+  assert.equal(s.engine.askAboutNoSaves(500), 'none');
+  assert.equal(s.engine.askAboutNoSaves(500), 'none');
+  const u = await setup(t);
+  const f = await put(path.join(u.saves, 'a.sav'), 'x');
+  await u.engine.init();
+  assert.equal(u.engine.askAboutNoSaves(500), null);             // it has saves
+  await u.engine.backup(500); await fs.rm(f); await u.engine.scan();
+  assert.equal(u.state().status, 'none');
+  assert.equal(u.engine.askAboutNoSaves(500), null);             // missing saves have their own warning
+});
+
 test('added folders: found, persisted, broad and overlapping ones refused', async (t) => {
   const s = await setup(t, { files: [] });
   const custom = path.join(s.dir, 'Odd Place', 'saves'); await put(path.join(custom, 'z.sav'), 'z');

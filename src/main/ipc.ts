@@ -5,7 +5,8 @@ import type { Api } from '../shared/api.ts';
 import { errorMessage } from '../shared/errors.ts';
 import { cacheSize, clearCache } from './data/cache.ts';
 import { safeFolderName } from './engine/backup.ts';
-import { openFolder, pickFolder } from './folders.ts';
+import { locateSaves, openFolder, pickFolder } from './folders.ts';
+import { isOverlay, overlayAction, overlaySample } from './overlay.ts';
 import { forgetPictures } from './pictures.ts';
 import { applyLoginItem, restart } from './startup.ts';
 import { state } from './state.ts';
@@ -62,7 +63,7 @@ const handlers: Handlers = {
   recoverBackup: (appid, id) => state.engine.recoverBackup(appid, id),
   emptyTrash: (backups) => state.engine.emptyTrash(backups),
   hideWarning: (target) => state.engine.hideWarning(target),
-  async updateSettings(patch) { await state.engine.updateSettings(patch); applyLoginItem(); updateTray(); },
+  async updateSettings(patch) { await state.engine.updateSettings(patch); applyLoginItem(); updateTray(); if (patch.cardCorner) overlaySample(); },
   findBackups: () => state.engine.findBackups(),
   async pickLocation() {
     const dir = await pickFolder('Choose where to keep your backups', state.engine.settings.backupDir);
@@ -72,11 +73,7 @@ const handlers: Handlers = {
     return state.engine.planLocation(dir);
   },
   changeLocation: (dir, move) => state.engine.changeLocation(dir, move),
-  async addFolder(appid) {
-    const dir = await pickFolder('Choose the folder that holds this game\'s saves', state.engine.env.home);
-    if (dir) await state.engine.addFolder(appid, dir);
-    return Boolean(dir);
-  },
+  addFolder: (appid) => locateSaves(appid),
   removeFolder: (appid, folder) => state.engine.removeFolder(appid, folder),
   async openSaveFolder(appid, index) { await openFolder(state.engine.games.get(appid)?.folders[index]?.path); },
   async openGameFolder(appid) { await openFolder(state.engine.games.get(appid)?.game.installPath ?? undefined); },
@@ -87,11 +84,12 @@ const handlers: Handlers = {
   installUpdate: () => state.updates.install(),
   openRelease: () => openRelease(),
   openProject: () => openProject(),
+  overlay: (action) => overlayAction(action),
 };
 
 export function answerWindow(): void {
   ipcMain.handle('call', async (event, name: string, args: unknown[]) => {
-    if (!isOurs(event.sender) || !Object.hasOwn(handlers, name)) return { error: 'Unknown request' };
+    if (!(name === 'overlay' ? isOverlay(event.sender) : isOurs(event.sender)) || !Object.hasOwn(handlers, name)) return { error: 'Unknown request' };
     if (!state.ready && !['view', 'retry'].includes(name)) { // the list may be from last time: act only on checked facts
       await state.starting;
       if (!state.ready) return { error: state.startError ?? 'Still starting up. Try again in a moment.' };

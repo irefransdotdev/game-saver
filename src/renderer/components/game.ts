@@ -63,7 +63,7 @@ export const locateLink = (g: GameView) => !hasSaves(g) && !g.backups.length && 
 /** How far the backup or restore of this game is, from 0 to 1. null when there is none. */
 export function working(appid: number): number | null {
   const p = unfinished(ui.progress);
-  if (!p || p.action === 'scan' || p.action === 'move' || p.action === 'check' || p.appid !== appid) return null;
+  if (!p || p.action === 'scan' || p.action === 'move' || p.action === 'check' || p.action === 'find' || p.appid !== appid) return null;
   return p.total ? Math.min(1, p.count ? p.done - (p.index ?? 0) : p.done / p.total) : 0;
 }
 

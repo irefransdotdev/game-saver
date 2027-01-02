@@ -1,6 +1,6 @@
 // Words the window and the tray menu both use.
 import { listNames } from './catch-up.ts';
-import type { BackupInfo, CheckResult, GameStatus, GameView, Problem } from './types.ts';
+import type { BackupInfo, CheckResult, Corner, GameStatus, GameView, Problem } from './types.ts';
 
 type HasStatus = Pick<GameStatus, 'status'>;
 export const needsBackup = (g: HasStatus) => g.status === 'never' || g.status === 'changed';
@@ -76,3 +76,6 @@ export function backupAllLabel(games: HasStatus[]): { count: number; text: strin
   if (games.some((g) => g.status === 'away')) return { count, text: 'Back up games' };
   return { count, text: games.some((g) => g.status === 'ok') ? 'Saves up to date' : 'No saves to back up' };
 }
+
+/** Where the cards about a closed game can be. The first one is the default. */
+export const CORNERS: [Corner, string][] = [['top-right', 'Top right'], ['top-left', 'Top left'], ['bottom-right', 'Bottom right'], ['bottom-left', 'Bottom left']];

@@ -102,9 +102,9 @@ test('closing a game says so once, and even a game without a backup is caught up
   s.engine.on('auto-backup', (r) => said.push(r));
   const told = once(s.engine, 'auto-backup');
   await s.close(2); await told;
-  await s.close(3);                                                     // no saves, so nothing to say
-  await new Promise((r) => { setTimeout(r, 100); });
-  assert.deepEqual(said, [{ name: 'Beta', status: 'away' }]);
+  const empty = once(s.engine, 'auto-backup');
+  await s.close(3); await empty;                                        // no saves, so there is nothing to back up
+  assert.deepEqual(said, [{ appid: 2, name: 'Beta', status: 'away' }, { appid: 3, name: 'Online', status: 'empty', files: 0 }]);
   assert.deepEqual(s.engine.settings.owed, [2]);
   s.engine.watcher.stop(); await s.engine.idle();
   await s.plug();

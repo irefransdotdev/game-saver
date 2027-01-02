@@ -40,34 +40,36 @@ function render(): void {
 let pending: number | undefined;
 saver.on('changed', () => { clearTimeout(pending); pending = setTimeout(refresh, 60); });
 let pendingRow: number | undefined;
+/** The game being worked on, as its row and page show it. */
+const shownWork = () => (ui.progress && ['backup', 'restore', 'find'].includes(ui.progress.action) && 'appid' in ui.progress ? `${ui.progress.action}-${ui.progress.appid}` : null);
 saver.on('progress', (p) => {
+  const before = shownWork();
+  if (p.action === 'backup' && !p.count && p.done === p.total && ui.progress?.action !== 'scan' && ui.progress?.appid !== p.appid) return; // the next game has begun already
   ui.progress = unfinished(p);
   if (!ui.view?.ready) { if (!startError()) render(); return; }
   renderStatus();
   updateBatch();
   updateCheck(p);
-  if (p.action === 'scan' || p.appid === undefined || updateRow(p.appid)) return;
+  if (p.action === 'scan' || ui.page === 'settings') return;
+  if (before === shownWork() && (p.appid === undefined || updateRow(p.appid))) return;
   clearTimeout(pendingRow); // the next game has started
   pendingRow = setTimeout(render, 60);
 });
 saver.on('update', (u) => {
   if (!ui.view?.ready) return;
   ui.view.update = u;
-  if (ui.page === 'settings' && !document.activeElement?.matches('[type=number]')) render(); else renderStatus();
+  if (ui.page === 'settings' && !document.activeElement?.matches('[type=number], select:open')) render(); else renderStatus();
 });
 saver.on('go', (name) => {
   const { page, appid } = pageNamed(name);
   if (ui.view?.ready && !dialog.open) go(page, appid); else Object.assign(ui, { page, appid });
 });
 saver.on('saves-missing', ({ name }) => toast(`${name}: saves are missing`, true));
-saver.on('auto-backup', (r) => {
+saver.on('auto-backup', (r) => { // the overlay says how it went
   if (r.status === 'failed') { ui.progress = null; refresh(); }
-  if (r.status === 'created') toast(`${r.name}: saves backed up`);
-  if (r.status === 'away') toast(`${r.name} was not backed up: your backups can't be reached`, true);
-  if (r.status === 'failed') toast(`${r.name}: ${r.error}`, true);
 });
 // Keeps "5 min ago" honest, and notices an unplugged backup drive.
-const look = () => { if (ui.view?.ready && !dialog.open && !document.activeElement?.matches('[type=number]')) refresh(); };
+const look = () => { if (ui.view?.ready && !dialog.open && !document.activeElement?.matches('[type=number], select:open')) refresh(); };
 setInterval(look, 60000);
 window.addEventListener('focus', look);
 

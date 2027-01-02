@@ -1,5 +1,5 @@
 // What the window can ask the app to do. Both sides are checked against this list.
-import type { AutoBackupResult, BackupAccounts, BackupAllResult, BackupResult, CheckResult, CheckState, EmptyResult, GameRef, LibraryView, LocationPlan, LocationResult, Move, Progress, RestorePreview, RestoreResult, Settings, TrashRef, UpdateState } from './types.ts';
+import type { AutoBackupResult, Away, BackupAccounts, BackupAllResult, BackupResult, CheckResult, CheckState, EmptyResult, GameRef, LibraryView, LocationPlan, LocationResult, Move, Progress, RestorePreview, RestoreResult, Settings, TrashRef, UpdateState } from './types.ts';
 
 export interface ReadyView extends LibraryView {
   ready: true;
@@ -12,6 +12,11 @@ export interface ReadyView extends LibraryView {
   progress?: Progress | null;
 }
 export interface StartingView { ready: false; error: string | null; progress: Progress | null }
+
+/** One game in the overlay. drive and folder: what could not be reached. none: no saves were found. suggested: nor then, but there is a folder that may hold them. sample: shown for a moment when its corner is chosen in Settings. */
+export type OverlayCard = GameRef & { status: 'busy' | 'created' | 'unchanged' | 'failed' | 'none' | 'suggested' | 'sample' | Away };
+/** size: how tall its content is. The others are about one game. */
+export type OverlayAction = { do: 'size'; height: number } | { do: 'open' | 'retry' | 'locate' | 'close'; appid: number };
 
 export interface Api {
   view(): ReadyView | StartingView;
@@ -63,6 +68,8 @@ export interface Api {
   /** Shows what is new in the newest version known, in the browser. */
   openRelease(): void;
   openProject(): void;
+  /** Only for the overlay, which can ask for nothing else. */
+  overlay(action: OverlayAction): void;
 }
 
 /** Messages from the app to the window. */
@@ -74,6 +81,8 @@ export interface Messages {
   /** Show a page, e.g. 'settings' or 'game-500'. */
   go: string;
   'saves-missing': { appid: number; name: string };
+  /** Everything the overlay shows now. */
+  overlay: { cards: OverlayCard[]; left: boolean };
 }
 
 export interface Saver {

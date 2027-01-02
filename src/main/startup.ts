@@ -7,6 +7,7 @@ import { needsBackup, newestDamaged } from '../shared/labels.ts';
 import type { Env, SystemAccess } from '../shared/types.ts';
 import { saveLastView } from './data/cache.ts';
 import { Engine } from './engine/engine.ts';
+import { overlayBack, overlayFinished, overlayStarted } from './overlay.ts';
 import { state } from './state.ts';
 import * as system from './system/windows.ts';
 import { notify, updateTray } from './tray.ts';
@@ -26,6 +27,7 @@ export function createEngine(): void {
   state.engine.on('running', () => { send('changed'); updateTray(); });
   state.engine.on('activity', updateTray);
   state.engine.on('progress', (p) => { state.progress = p; send('progress', p); });
+  state.engine.on('auto-backup-start', overlayStarted);
   state.engine.on('saves-missing', (g) => {
     send('saves-missing', g);
     notify('Saves are missing', `${g.name} has no saves on this PC any more. Click to restore your last ${newestDamaged(state.engine.games.get(g.appid)?.backups ?? []) ? 'good ' : ''}backup.`, 'error', `game-${g.appid}`);
@@ -38,15 +40,15 @@ export function createEngine(): void {
   });
   state.engine.on('backups-back', () => {
     state.lastError = null;
+    overlayBack();
     if (caughtUp) void catchUp(true).then(() => state.engine.quickLook()).catch(() => {}); // otherwise the start does it
   });
   state.engine.on('auto-backup', (r) => {
     send('auto-backup', r);
-    if (r.status === 'away') { notify(`${r.name} was not backed up`, "Your backups can't be reached. Click to see why. It is backed up once they are back.", 'error', 'all'); return; }
-    if (r.status === 'created') notify('Saves backed up', `${r.name}: ${r.files} ${r.files === 1 ? 'file' : 'files'}`);
+    overlayFinished(r);
+    if (r.status === 'away') return;
     state.lastError = r.status === 'failed' ? `Backup failed for ${r.name}` : null;
     updateTray();
-    if (r.status === 'failed') notify('Backup failed', `${r.name} was not backed up after you closed it. Click to try again.`, 'error', `game-${r.appid}`);
   });
 }
 

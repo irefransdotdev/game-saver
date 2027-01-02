@@ -1,0 +1,22 @@
+/* The cards in a corner of the screen after a game closes. Colors and buttons come from style.css. */
+html, body { background: none; }
+body { display: block; height: auto; }
+#overlay { display: grid; gap: 8px; padding: 12px; }
+.card { background: var(--panel); border: 1px solid #3a4656; border-radius: 10px; box-shadow: 0 2px 10px #0007; overflow: hidden; }
+.card.new { animation: slide .25s ease-out both; }
+@keyframes slide { from { transform: translateX(110%); } }
+.left .card.new { animation-name: slide-left; }
+@keyframes slide-left { from { transform: translateX(-110%); } }
+.card > button.show { display: flex; align-items: center; gap: 12px; width: 100%; padding: 14px; border: 0; border-radius: 0; background: none; text-align: left; }
+.show:hover:not(:disabled) { background: #222a35; }
+.show img { width: 32px; height: 32px; flex: none; }
+.text { flex: 1; min-width: 0; display: grid; }
+.text > * { overflow: hidden; text-overflow: ellipsis; }
+.said, .mark { color: var(--accent); }
+
+.sample :is(.said, .mark) { color: var(--dim); }
+:is(.created, .unchanged) :is(.said, .mark) { color: var(--ok); } .failed .said { color: var(--bad); } :is(.none, .suggested, .drive, .folder) .said { color: var(--warn); }
+.mark { display: grid; } .mark .icon { width: 20px; height: 20px; margin: 0; }
+.choices { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 8px; padding: 0 14px 14px; }
+.choices button { justify-content: center; }
+@media (prefers-reduced-motion: reduce) { .card.new { animation: none; } }

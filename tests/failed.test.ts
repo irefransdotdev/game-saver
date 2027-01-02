@@ -33,8 +33,9 @@ async function setup(t: TestContext) {
   const play = async (content: string): Promise<AutoBackupResult> => {
     running.add(500); await once(engine.watcher, 'started');
     await put(save, content);
-    const done = once(engine, 'auto-backup');
-    running.clear(); const [result] = await done; await engine.idle();
+    const began = once(engine, 'auto-backup-start'), done = once(engine, 'auto-backup');
+    running.clear(); assert.deepEqual(await began, [{ appid: 500, name: 'Test Game' }]);
+    const [result] = await done; await engine.idle();
     return result;
   };
   return { ...w, engine, save, fault, play, snaps: () => listSnapshots(w.backupDir, game), state: () => must(engine.games.get(500)) };

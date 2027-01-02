@@ -192,12 +192,13 @@ dialog { width: min(520px, calc(100vw - 48px)); max-height: calc(100vh - 48px); 
 dialog::backdrop { background: #06080bb8; }
 dialog h2 { font-size: 18px; margin-bottom: 14px; }
 /* The arrow is drawn here because the built-in one sits against the edge. */
-dialog select { width: 100%; appearance: none; text-overflow: ellipsis; border: 1px solid var(--line); border-radius: 6px; padding: 8px 36px 8px 12px; margin: 6px 0 14px;
+:is(dialog, .setting) select { width: 100%; appearance: none; text-overflow: ellipsis; border: 1px solid var(--line); border-radius: 6px; padding: 8px 36px 8px 12px; margin: 6px 0 14px;
   background: linear-gradient(45deg, transparent 38%, var(--dim) 38% 62%, transparent 62%) right 18px center / 6px 6px no-repeat,
     linear-gradient(-45deg, transparent 38%, var(--dim) 38% 62%, transparent 62%) right 13px center / 6px 6px no-repeat, var(--side); }
 /* Options that can hold tags. */
-dialog select.rich, select.rich::picker(select) { appearance: base-select; }
-dialog select.rich { display: flex; align-items: center; cursor: pointer; }
+:is(dialog, .setting) select.rich, select.rich::picker(select) { appearance: base-select; }
+:is(dialog, .setting) select.rich { display: flex; align-items: center; cursor: pointer; }
+.setting select.rich { width: 160px; margin: 0; }
 select.rich::picker-icon, select.rich option::checkmark { display: none; }
 select.rich > button, select.rich > button:hover:not(:disabled) { all: unset; display: flex; flex: 1; min-width: 0; }
 select.rich selectedcontent { display: flex; align-items: center; flex: 1; min-width: 0; }

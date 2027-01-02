@@ -19,11 +19,11 @@ import type { ManifestOptions } from '../data/manifest.ts';
 import type { SettleOptions } from './watcher.ts';
 import type { Account, Action, AutoBackupResult, Away, BackupAccounts, BackupAllResult, BackupResult, CheckResult, CheckState, CopyProgress, DamagedBackup, Drive, EmptyResult, Env, Game, GameRef, GameStatus, LibraryView, LocatedSaves, LocationPlan, LocationResult, Manifest, Move, OnProgress, PortablePath, Problem, Progress, Reason, RestorePreview, RestoreResult, ScanStep, Settings, Snapshot, Stored, SystemAccess, TrashItem, TrashRef } from '../../shared/types.ts';
 import { errorCode, errorMessage } from '../../shared/errors.ts';
-import { latestBackup, needsBackup, newestDamaged } from '../../shared/labels.ts';
+import { CORNERS, latestBackup, needsBackup, newestDamaged } from '../../shared/labels.ts';
 import { driveLow, keptBecause, totalSize } from '../../shared/cleanup.ts';
 
 const win = path.win32;
-export const DEFAULTS: Settings = { backupDir: 'E:\\GameSaves', keep: 10, autoBackup: true, startWithWindows: false, customFolders: {} };
+export const DEFAULTS: Settings = { backupDir: 'E:\\GameSaves', keep: 10, autoBackup: true, startWithWindows: false, cardCorner: CORNERS[0][0], customFolders: {} };
 
 /** E:\GameSaves where possible; otherwise the roomiest drive that is not Windows' own, then the user's folder. */
 export function defaultBackupDir(drives: Drive[], env: Pick<Env, 'home' | 'winDir'>): string {
@@ -40,6 +40,8 @@ interface EngineEvents {
   running: [];
   activity: [];
   progress: [Progress];
+  /** A game closed and its backup begins. 'auto-backup' always follows. */
+  'auto-backup-start': [GameRef];
   'auto-backup': [AutoBackupResult];
   'saves-missing': [{ appid: number; name: string }];
   'backups-damaged': [DamagedBackup[]];
@@ -338,7 +340,8 @@ export class Engine extends EventEmitter<EngineEvents> {
 
   /** `wanted` is asked once the game's turn in the queue has come; on false nothing is done. */
   backup(appid: number, reason: Reason = 'manual', batch?: Batch, wanted?: () => Promise<boolean>): Promise<BackupResult> {
-    return this.#working('backup', this.games.get(appid)?.game.name ?? '', async () => {
+    const known = this.games.get(appid);
+    return this.#working(reason === 'auto' && known?.status === 'none' ? 'find' : 'backup', known?.game.name ?? '', async () => {
       if (wanted && !await wanted()) return { status: 'unchanged', files: 0 };
       const { game } = this.#state(appid);
       await this.#assertReachable();
@@ -424,23 +427,33 @@ export class Engine extends EventEmitter<EngineEvents> {
       game = this.games.get(id)?.game;
     }
     if (!game) return;
-    if (!this.settings.autoBackup) await this.#recheck(game).catch(() => {});
-    else {
-      try { this.emit('auto-backup', { name: game.name, ...(await this.backup(game.appid, 'auto')) }); }
-      catch (e) {
-        if (await this.findBackups()) this.emit('auto-backup', { name: game.name, appid: game.appid, status: 'failed', error: errorMessage(e) });
-        else await this.#owe(game);
-      }
-    }
+    if (!this.settings.autoBackup) { await this.#recheck(game).catch(() => {}); this.#tell(game, null); }
+    else await this.autoBackup(game.appid).catch(() => {});
     await this.#checkMissing(game).catch(() => {});
+  }
+
+  /** Lets the window show what goes on after a game closed, also before there is anything to copy. null: it is over. */
+  #tell({ appid, name }: GameRef, action: 'find' | 'backup' | null): void {
+    this.emit('progress', { action: action ?? 'backup', appid, name, done: 0, total: action ? null : 0 });
+  }
+
+  /** The backup after a game closes, and its second try. How it went is told through events. */
+  async autoBackup(appid: number): Promise<void> {
+    const { game } = this.#state(appid), ref: GameRef = { appid, name: game.name };
+    const begin = async () => { this.#tell(ref, this.#state(appid).status === 'none' ? 'find' : 'backup'); this.emit('auto-backup-start', ref); return true; }; // not before its turn has come
+    try { this.emit('auto-backup', { ...ref, ...(await this.backup(appid, 'auto', undefined, begin)) }); }
+    catch (e) {
+      if (await this.findBackups()) this.emit('auto-backup', { ...ref, status: 'failed', error: errorMessage(e) });
+      else await this.#owe(game);
+    } finally { this.#tell(ref, null); }
   }
 
   /** Says that a game could not be backed up, and remembers it for when the backups are back. Games without saves stay silent. */
   async #owe(game: Game): Promise<void> {
     await this.#recheck(game);
-    if (this.games.get(game.appid)?.status !== 'away') return;
+    if (this.games.get(game.appid)?.status !== 'away') { this.emit('auto-backup', { appid: game.appid, name: game.name, status: 'empty', files: 0 }); return; }
     await this.#locked(() => this.#save({ owed: [...new Set([...this.settings.owed ?? [], game.appid])] }));
-    this.emit('auto-backup', { name: game.name, status: 'away' });
+    this.emit('auto-backup', { appid: game.appid, name: game.name, status: 'away' });
   }
 
   /**
@@ -819,6 +832,7 @@ export class Engine extends EventEmitter<EngineEvents> {
     if (typeof patch.autoBackup === 'boolean') next.autoBackup = patch.autoBackup;
     if (typeof patch.trayHintShown === 'boolean') next.trayHintShown = patch.trayHintShown;
     if (typeof patch.startWithWindows === 'boolean') next.startWithWindows = patch.startWithWindows;
+    if (CORNERS.some(([c]) => c === patch.cardCorner)) next.cardCorner = patch.cardCorner;
     if (patch.keep !== undefined) {
       if (!Number.isInteger(patch.keep) || patch.keep < 1 || patch.keep > 100) throw new Error('Keep between 1 and 100 backups.');
       next.keep = patch.keep;
@@ -861,6 +875,13 @@ export class Engine extends EventEmitter<EngineEvents> {
     });
     await this.scan();
     return result;
+  }
+
+  /** What to ask when a game closes whose saves are not known. null when they are, or when it has a backup: missing saves have their own warning. */
+  askAboutNoSaves(appid: number): 'none' | null {
+    const state = this.games.get(appid);
+    if (this.away || state?.status !== 'none' || state.backups.length) return null;
+    return 'none';
   }
 
   addFolder(appid: number, folder: string): Promise<void> {

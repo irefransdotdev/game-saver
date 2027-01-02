@@ -79,7 +79,7 @@ export interface Snapshot extends SnapshotData { id: string; dir: string }
 export interface Count { done: number; total: number | null }
 export type OnProgress = (count: { done: number; total: number }) => void;
 
-export type Action = 'backup' | 'restore' | 'move' | 'check';
+export type Action = 'backup' | 'restore' | 'move' | 'check' | 'find';
 export type ScanStep = 'library' | 'check' | 'download' | 'prepare' | 'games' | 'end';
 export interface ScanProgress extends Count { action: 'scan'; step: ScanStep }
 /** only: a check of just this game. */
@@ -105,11 +105,15 @@ export interface ManifestEntry { name: string; files: string[]; registry: string
 export type ManifestGames = Record<number, ManifestEntry[]>;
 export interface Manifest { games: ManifestGames; total: number; checkedAt: number; error: string | null }
 
+export type Corner = 'top-right' | 'top-left' | 'bottom-right' | 'bottom-left';
+
 export interface Settings {
   backupDir: string;
   keep: number;
   autoBackup: boolean;
   startWithWindows: boolean;
+  /** Where on the screen the backup after a game closes is shown. */
+  cardCorner: Corner;
   /** Folders the user added, by app ID. */
   customFolders: Record<number, string[]>;
   trayHintShown?: boolean;
@@ -201,7 +205,7 @@ export interface LibraryView {
 export interface RestoreResult { restored: number; kept: boolean; active: boolean }
 export interface BackupResult { status: 'created' | 'unchanged' | 'empty'; files: number }
 export interface BackupAllResult { created: number; unchanged: number; empty: number; failed: { name: string; error: string }[] }
-export type AutoBackupResult = { name: string } & (BackupResult | { status: 'failed'; appid: number; error: string } | { status: 'away' });
+export type AutoBackupResult = GameRef & (BackupResult | { status: 'failed'; error: string } | { status: 'away' });
 export interface BackupAccounts { sources: Account[]; targets: Account[]; active: number | null }
 
 export interface RestorePreview {

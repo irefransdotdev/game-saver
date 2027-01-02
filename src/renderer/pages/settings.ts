@@ -1,8 +1,9 @@
-import type { Progress, Settings } from '../../shared/types.ts';
+import { CORNERS } from '../../shared/labels.ts';
+import type { Corner, Progress, Settings } from '../../shared/types.ts';
 import { call, checkForUpdates, clearCache, installUpdate } from '../actions.ts';
 import { awayWarning, offWhileAway } from '../components/away.ts';
 import { changeLocation } from '../dialogs/location.ts';
-import { h, icon, inputOf, spinner } from '../dom.ts';
+import { h, icon, inputOf, options, richSelect, spinner } from '../dom.ts';
 import type { Child, Children } from '../dom.ts';
 import { ago, checkingText, date, plural, size, updateText } from '../format.ts';
 import { current, go, refresh, run, saver, toast, ui } from '../state.ts';
@@ -59,6 +60,8 @@ export function settingsPage(): Children {
       h('div', { class: 'actions' }, h('button', { 'data-key': 'open-dir', ...offWhileAway(), onclick: () => call('openBackupDir') }, 'Open folder'),
         h('button', { 'data-key': 'change-dir', disabled: ui.busy.has('settings'), onclick: changeLocation }, icon('folder'), 'Change location'))),
     row('auto', 'Auto backup when a game closes', 'Works while Game Saver is open or in the tray. Games you played while it was closed are backed up when it opens.', check('auto', 'autoBackup')),
+    row('corner', 'Backup card position', 'The corner of the screen that shows the backup after you close a game.',
+      richSelect({ id: 'corner', 'data-key': 'corner', onchange: (e) => update({ cardCorner: (e.target as HTMLSelectElement).value as Corner }) }, options(CORNERS, s.cardCorner))),
     row('login', 'Start with Windows', 'Opens quietly in the tray when you sign in.', check('login', 'startWithWindows')),
     row('keep', 'Backups to keep per game', 'Older ones are deleted for good after a new backup, not moved to the Trash. Pin a backup to keep it. Shared ones, and those tagged Previous, are always kept.',
       h('input', { type: 'number', id: 'keep', 'data-key': 'keep', min: 1, max: 100, value: s.keep, onchange: (e) => update({ keep: inputOf(e).valueAsNumber }) })),

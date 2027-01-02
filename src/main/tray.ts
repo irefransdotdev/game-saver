@@ -33,7 +33,7 @@ function trayStatus(): [icon: TrayIcon, text: string] {
   if (state.startError) return ['error', 'Could not start. Click to see why'];
   if (!state.ready) return ['busy', 'Starting'];
   const a = state.engine.activity;
-  if (a) return ['busy', `${{ backup: 'Backing up', restore: 'Restoring', move: 'Moving', check: 'Checking the backups of' }[a.action]} ${a.name}`];
+  if (a) return ['busy', `${{ backup: 'Backing up', restore: 'Restoring', move: 'Moving', check: 'Checking the backups of', find: 'Looking for the saves of' }[a.action]} ${a.name}`];
   if (state.engine.away) return ['error', "Your backups can't be reached"];
   if (state.lastError) return ['error', state.lastError];
   if (!state.engine.settings.autoBackup) return ['paused', 'Auto backup paused'];
