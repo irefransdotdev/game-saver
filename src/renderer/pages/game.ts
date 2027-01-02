@@ -50,7 +50,7 @@ export function gamePage(): Children {
       h('div', {}, h('div', { class: 'title' }, h('h1', {}, g.name), uninstalledTag(g)), summary(g, true)),
       buttons(g, true)),
     h('section', {},
-      h('header', {}, h('h2', {}, 'Save locations', g.bytes > 0 && h('span', { class: 'amount num' }, `${size(g.bytes)} in ${plural(g.files, 'file')}`)), h('button', { 'data-key': 'add', disabled: locked, onclick: () => addFolder(g) }, icon('addFolder'), hasSaves(g) ? 'Add another folder' : 'Locate game save')),
+      h('header', {}, h('h2', {}, 'Save locations', g.bytes > 0 && h('span', { class: 'amount num' }, `${size(g.bytes)} in ${plural(g.files, 'file')}`)), h('button', { 'data-key': 'add', disabled: locked || ui.busy.has(`add-${g.appid}`), onclick: () => addFolder(g) }, icon('addFolder'), hasSaves(g) ? 'Add another folder' : 'Locate game save')),
       g.folders.length || g.registry
         ? h('ul', { class: 'rows' },
           g.folders.map((f, i) => h('li', {},
@@ -72,7 +72,7 @@ export function gamePage(): Children {
           h('div', { class: 'actions' },
             (!b.damaged || b.pinned) && h('button', { class: 'link', 'aria-label': `${b.pinned ? 'Unpin' : 'Pin'} backup from ${date(b.createdAt)}`, title: 'Pinned backups are never removed automatically', 'data-key': `p-${b.id}`, disabled: locked, onclick: () => run(`game-${g.appid}`, 'Updating', () => saver.call('pin', g.appid, b.id, !b.pinned)) }, icon('pin'), b.pinned ? 'Unpin' : 'Pin'),
             h('button', { class: 'link', 'aria-label': `Open backup from ${date(b.createdAt)}`, 'data-key': `o-${b.id}`, onclick: () => call('openBackup', g.appid, b.id) }, icon('folder'), 'Open folder'),
-            !b.damaged && h('button', { class: 'link', 'aria-label': `Share backup from ${date(b.createdAt)}`, 'data-key': `s-${b.id}`, disabled: locked, onclick: () => openShare(g, b) }, icon('share'), 'Share'),
+            !b.damaged && h('button', { class: 'link', 'aria-label': `Share backup from ${date(b.createdAt)}`, 'data-key': `s-${b.id}`, disabled: locked || ui.busy.has(`share-${g.appid}`), onclick: () => openShare(g, b) }, icon('share'), 'Share'),
             b.damaged ? h('button', { class: 'remove', 'aria-label': `Delete damaged backup from ${date(b.createdAt)}`, 'data-key': `d-${b.id}`, disabled: locked || b.pinned, title: b.pinned && 'Unpin it first to delete it', onclick: () => deleteDamaged(g, b) }, icon('trash'), 'Delete')
               : h('button', { 'aria-label': `Restore backup from ${date(b.createdAt)}`, 'data-key': `r-${b.id}`, disabled: locked || g.running, onclick: () => openRestore(g, b.id) }, icon('restore'), 'Restore')))))
         : h('p', { class: 'dim' }, away ? "Your backups can't be reached right now." : hasSaves(g) ? 'No backups yet. Click Back up to create the first one.' : 'No backups yet.')),

@@ -12,7 +12,7 @@ export async function openShare(g: GameView, b: BackupInfo): Promise<void> {
   const save = h('button', { class: 'primary', type: 'button', onclick: () => {
     const account = source ? Number(source.value) : undefined;
     dialog.close();
-    run(`game-${g.appid}`, 'Sharing', async () => { const name = await saver.call('share', g.appid, b.id, account); if (name) toast(`${name} is ready to send`); });
+    run(`share-${g.appid}`, '', async () => { const name = await saver.call('share', g.appid, b.id, account); if (name) toast(`${name} is ready to send`); });
   } }, 'Save file');
   dialog.replaceChildren(
     h('h2', { id: 'dialog-title' }, `Share ${g.name}`),

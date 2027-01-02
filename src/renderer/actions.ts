@@ -15,12 +15,13 @@ export const backupAll = () => run('all', 'Backing up', async () => {
   toast(`${r.created} backed up, ${r.unchanged} already up to date`);
   for (const f of r.failed) toast(`${f.name}: ${f.error}`, true);
 });
-export const addFolder = (g: GameView) => run(`game-${g.appid}`, 'Adding', async () => { if (await saver.call('addFolder', g.appid)) toast('Save folder added'); });
+/** Its own key, so the game's buttons show no spinner while the folder is being chosen. */
+export const addFolder = (g: GameView) => run(`add-${g.appid}`, '', async () => { if (await saver.call('addFolder', g.appid)) toast('Save folder added'); });
 /** Opens the save folder. A game with several shows its page, where each one is listed. */
 export const viewLocation = (g: GameView) => (g.folders.length === 1 ? call('openSaveFolder', g.appid, 0) : go('game', g.appid));
 /** Opens the folder with every backup of this game. */
 export const viewBackups = (g: GameView) => call('openBackups', g.appid);
-export const importSave = () => run('import', 'Importing', async () => {
+export const importSave = () => run('import', '', async () => {
   const r = await saver.call('importShare');
   if (!r) return;
   await refresh();
